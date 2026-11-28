@@ -215,4 +215,20 @@ describe('GET /api/grader/leads', () => {
         expect(res.status).toBe(200);
         expect(res.body.data).toEqual(expect.objectContaining({ total: 1, leads }));
     });
+
+    it('falls back to default paging for bad skip/limit values instead of failing', async () => {
+        mocks.getGraderLeads.mockReturnValue(leadsCollection());
+        const { accessToken } = generateTokens('u2', '+919999999998', 'r2', 'ADMIN');
+        const res = await request(app()).get('/api/grader/leads?limit=abc&skip=-5').set('Authorization', `Bearer ${accessToken}`);
+        expect(res.status).toBe(200);
+        expect(res.body.data).toEqual(expect.objectContaining({ skip: 0, limit: 50 }));
+    });
+
+    it('caps a very large limit', async () => {
+        mocks.getGraderLeads.mockReturnValue(leadsCollection());
+        const { accessToken } = generateTokens('u2', '+919999999998', 'r2', 'ADMIN');
+        const res = await request(app()).get('/api/grader/leads?limit=999999').set('Authorization', `Bearer ${accessToken}`);
+        expect(res.status).toBe(200);
+        expect(res.body.data.limit).toBe(1000);
+    });
 });

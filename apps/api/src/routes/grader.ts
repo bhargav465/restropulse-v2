@@ -207,8 +207,13 @@ router.get('/staticmap', imageLimiter, handle(async (req: Request, res: Response
  * The rest of this router is public, so the guard has to live on the route.
  */
 router.get('/leads', requireAuth, requireRole('ADMIN'), handle(async (req: Request, res: Response<ApiResponse<{ total: number; skip: number; limit: number; leads: unknown[] }>>) => {
-    const skip = Math.max(0, Number(req.query.skip ?? 0));
-    const limit = Math.min(1000, Number(req.query.limit ?? 50));
+    // Bad or missing paging values fall back to defaults instead of reaching Mongo as NaN.
+    const toInt = (value: unknown, fallback: number) => {
+        const n = Number.parseInt(String(value ?? ''), 10);
+        return Number.isFinite(n) ? n : fallback;
+    };
+    const skip = Math.max(0, toInt(req.query.skip, 0));
+    const limit = Math.min(1000, Math.max(1, toInt(req.query.limit, 50)));
     const { getGraderLeads } = await import('../services/intelligence/grader.js');
     try {
         const col = getGraderLeads();

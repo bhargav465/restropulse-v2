@@ -326,10 +326,29 @@ describe('Integration Routes', () => {
     });
 
     describe('POST /api/integrations/instagram/callback', () => {
+        beforeEach(() => {
+            mockValidateStateToken.mockReturnValue({ valid: true, restaurantId: 'r1' });
+        });
+
         it('should handle missing params', async () => {
             const res = await request(app).post('/api/integrations/instagram/callback').send({});
             expect(res.status).toBe(400);
             expect(res.body.error).toBe('MISSING_PARAMS');
+        });
+
+        it('should return 400 INVALID_STATE when the state token is invalid', async () => {
+            mockValidateStateToken.mockReturnValue({ valid: false });
+            const res = await request(app).post('/api/integrations/instagram/callback').send({ code: 'c', state: 'bad' });
+            expect(res.status).toBe(400);
+            expect(res.body.error).toBe('INVALID_STATE');
+            expect(mockHandleOAuthCallback).not.toHaveBeenCalled();
+        });
+
+        it('should validate the state once and skip it in the callback handler', async () => {
+            mockHandleOAuthCallback.mockResolvedValue({ success: false, error: 'fail' });
+            await request(app).post('/api/integrations/instagram/callback').send({ code: 'c', state: 's' });
+            expect(mockValidateStateToken).toHaveBeenCalledTimes(1);
+            expect(mockHandleOAuthCallback).toHaveBeenCalledWith('c', 's', true);
         });
 
         it('should handle service failure', async () => {
@@ -339,11 +358,10 @@ describe('Integration Routes', () => {
             expect(res.body.error).toBe('fail');
         });
 
-        it('should return single account directly when result.account is present (covers line 241)', async () => {
-            // Single account path - result.account is set, no accounts array
+        it('should save and return a single account (public fields only)', async () => {
             mockHandleOAuthCallback.mockResolvedValue({
                 success: true,
-                account: { id: 'ig-single', username: 'single_user', name: 'Single User' },
+                account: { id: 'ig-single', username: 'single_user', name: 'Single User', pageAccessToken: 'page-secret' },
                 accessToken: 'tok-single',
                 tokenExpiresAt: new Date()
             });
@@ -355,15 +373,38 @@ describe('Integration Routes', () => {
             expect(res.status).toBe(200);
             expect(res.body.success).toBe(true);
             expect(res.body.data.account.id).toBe('ig-single');
+            expect(res.body.data.account.pageAccessToken).toBeUndefined();
             expect(res.body.data.requiresSelection).toBe(false);
+
+            const saved = await realConnection.getRestaurantsCollection().findOne({ _id: 'r1' } as any);
+            expect(saved.integrations.instagram).toBe(true);
+            expect(saved.instagramCredentials.userId).toBe('ig-single');
         });
 
-        it('should return 500 UNKNOWN_ERROR when success=true but no account or accounts (covers line 283)', async () => {
-            // Neither result.account nor result.accounts is set -> unknown error path
+        it('should store the restaurant from the state for a multi-account selection', async () => {
             mockHandleOAuthCallback.mockResolvedValue({
-                success: true
-                // no account, no accounts
+                success: true,
+                accounts: [
+                    { id: 'ig-a', username: 'a', name: 'A' },
+                    { id: 'ig-b', username: 'b', name: 'B' }
+                ],
+                accessToken: 'tok-multi',
+                tokenExpiresAt: new Date(Date.now() + 86400000)
             });
+
+            const res = await request(app)
+                .post('/api/integrations/instagram/callback')
+                .send({ code: 'code-multi', state: 'state-multi' });
+
+            expect(res.status).toBe(200);
+            expect(res.body.data.requiresSelection).toBe(true);
+            const { getOauthSessionsCollection } = realConnection;
+            const session = await getOauthSessionsCollection().findOne({ sessionId: res.body.data.selectionId });
+            expect(session.restaurantId).toBe('r1');
+        });
+
+        it('should return 500 UNKNOWN_ERROR when success=true but no account or accounts', async () => {
+            mockHandleOAuthCallback.mockResolvedValue({ success: true });
 
             const res = await request(app)
                 .post('/api/integrations/instagram/callback')
@@ -373,7 +414,7 @@ describe('Integration Routes', () => {
             expect(res.body.error).toBe('UNKNOWN_ERROR');
         });
 
-        it('should return 500 SERVER_ERROR when handleOAuthCallback throws (covers lines 289-290)', async () => {
+        it('should return 500 SERVER_ERROR when handleOAuthCallback throws', async () => {
             mockHandleOAuthCallback.mockRejectedValue(new Error('Unexpected OAuth error'));
 
             const res = await request(app)

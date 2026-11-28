@@ -649,6 +649,7 @@ describe('Posts Module', () => {
             });
 
             it('should handle 500 error', async () => {
+                mockFindPostById.mockResolvedValueOnce({ id: '123', restaurantId: 'r1' } as any);
                 mockUpdatePost.mockRejectedValue(new Error('DB Error'));
 
                 const response = await request(app)
@@ -707,9 +708,14 @@ describe('Posts Module', () => {
             });
 
             it('should allow approval transitions past the deadline (no 409)', async () => {
-                // Route only hits the deadline-check branch for CHANGES_REQUESTED,
-                // so findPostById is not called for APPROVED transitions.
+                // Route only applies the deadline check for CHANGES_REQUESTED.
                 const scheduledFor = new Date(Date.now() + 1 * 60 * 60 * 1000).toISOString();
+                mockFindPostById.mockResolvedValueOnce({
+                    id: 'past-deadline-approve',
+                    scheduledFor,
+                    status: 'PENDING_APPROVAL',
+                    restaurantId: 'r1',
+                } as any);
                 mockUpdatePost.mockResolvedValueOnce({
                     id: 'past-deadline-approve',
                     status: 'APPROVED',
@@ -723,6 +729,47 @@ describe('Posts Module', () => {
 
                 expect(response.status).toBe(200);
                 expect(response.body.data.status).toBe('APPROVED');
+            });
+        });
+
+        describe('PUT /api/posts/:id ownership and slot checks', () => {
+            it("should return 403 when updating another restaurant's post", async () => {
+                const getRes = await request(app).get('/api/posts').set('Authorization', bearer(authToken));
+                const postId = getRes.body.data[0].id;
+
+                const response = await request(app)
+                    .put(`/api/posts/${postId}`)
+                    .set('Authorization', bearer(ownerTokenFor('r2')))
+                    .send({ caption: 'hijack' });
+
+                expect(response.status).toBe(403);
+                expect(mockUpdatePost).not.toHaveBeenCalled();
+            });
+
+            it('should ignore restaurantId in the update body', async () => {
+                const getRes = await request(app).get('/api/posts').set('Authorization', bearer(authToken));
+                const postId = getRes.body.data[0].id;
+
+                const response = await request(app)
+                    .put(`/api/posts/${postId}`)
+                    .set('Authorization', bearer(authToken))
+                    .send({ caption: 'moved?', restaurantId: 'r2' });
+
+                expect(response.status).toBe(200);
+                expect(response.body.data.restaurantId).toBe('r1');
+            });
+
+            it('should return 409 when the new time slot is already taken', async () => {
+                mockFindPostById.mockResolvedValueOnce({ id: 'slot-post', restaurantId: 'r1' } as any);
+                mockUpdatePost.mockRejectedValueOnce(Object.assign(new Error('E11000 duplicate key'), { code: 11000 }));
+
+                const response = await request(app)
+                    .put('/api/posts/slot-post')
+                    .set('Authorization', bearer(authToken))
+                    .send({ scheduledFor: new Date(Date.now() + 86400000).toISOString() });
+
+                expect(response.status).toBe(409);
+                expect(response.body.success).toBe(false);
             });
         });
 
@@ -751,6 +798,18 @@ describe('Posts Module', () => {
                 expect(response.body.success).toBe(false);
             });
 
+            it("should return 403 when deleting another restaurant's post", async () => {
+                const getRes = await request(app).get('/api/posts').set('Authorization', bearer(authToken));
+                const postId = getRes.body.data[0].id;
+
+                const response = await request(app)
+                    .delete(`/api/posts/${postId}`)
+                    .set('Authorization', bearer(ownerTokenFor('r2')));
+
+                expect(response.status).toBe(403);
+                expect(mockDeletePost).not.toHaveBeenCalled();
+            });
+
             it('should actually remove post from list', async () => {
                 await request(app)
                     .post('/api/posts')
@@ -772,6 +831,7 @@ describe('Posts Module', () => {
             });
 
             it('should handle 500 error', async () => {
+                mockFindPostById.mockResolvedValueOnce({ id: '123', restaurantId: 'r1' } as any);
                 mockDeletePost.mockRejectedValue(new Error('DB Error'));
 
                 const response = await request(app)
