@@ -53,10 +53,16 @@ vi.mock('@restropulse/publishing', async (importOriginal) => {
 let actualPostsDb: any;
 
 // Import Helpers
-const { createTestApp, mockPost, generateAuthToken } = await import('../helpers/testHelper.js');
+const { createTestApp, mockPost, mockUser, generateAuthToken, generateAdminAuthToken } = await import('../helpers/testHelper.js');
+const { generateTokens } = await import('../../src/services/jwt.js');
 const { getPostsCollection, getRestaurantsCollection } = await import('@restropulse/db');
 
 const authToken = generateAuthToken();
+const adminToken = generateAdminAuthToken();
+/** OWNER access token scoped to a specific restaurant. */
+const ownerTokenFor = (restaurantId: string) =>
+    generateTokens(mockUser.id, mockUser.phone, restaurantId, 'OWNER').accessToken;
+const bearer = (token: string) => `Bearer ${token}`;
 
 // Reset Mocks Helper
 const useActualImplementation = async () => {
@@ -351,7 +357,9 @@ describe('Posts Module', () => {
                     .set('Authorization', `Bearer ${authToken}`);
                 const postId = getRes.body.data[0].id;
 
-                const response = await request(app).get(`/api/posts/${postId}`);
+                const response = await request(app)
+                    .get(`/api/posts/${postId}`)
+                    .set('Authorization', bearer(authToken));
 
                 expect(response.status).toBe(200);
                 expect(response.body).toHaveProperty('success', true);
@@ -359,7 +367,9 @@ describe('Posts Module', () => {
             });
 
             it('should return 404 for non-existent post', async () => {
-                const response = await request(app).get('/api/posts/non-existent-id');
+                const response = await request(app)
+                    .get('/api/posts/non-existent-id')
+                    .set('Authorization', bearer(authToken));
 
                 expect(response.status).toBe(404);
                 expect(response.body).toHaveProperty('success', false);
@@ -372,7 +382,9 @@ describe('Posts Module', () => {
                     .set('Authorization', `Bearer ${authToken}`);
                 const postId = getRes.body.data[0].id;
 
-                const response = await request(app).get(`/api/posts/${postId}`);
+                const response = await request(app)
+                    .get(`/api/posts/${postId}`)
+                    .set('Authorization', bearer(authToken));
 
                 expect(response.body.data).toHaveProperty('thumbnail');
                 expect(response.body.data).toHaveProperty('caption');
@@ -382,12 +394,53 @@ describe('Posts Module', () => {
             it('should handle 500 error', async () => {
                 mockFindPostById.mockRejectedValue(new Error('DB Error'));
 
-                const response = await request(app).get('/api/posts/123');
+                const response = await request(app)
+                    .get('/api/posts/123')
+                    .set('Authorization', bearer(authToken));
                 expect(response.status).toBe(500);
                 expect(response.body).toEqual({
                     success: false,
                     error: 'Internal server error'
                 });
+            });
+
+            it('should return 401 without a token', async () => {
+                const getRes = await request(app)
+                    .get('/api/posts')
+                    .set('Authorization', bearer(authToken));
+                const postId = getRes.body.data[0].id;
+
+                const response = await request(app).get(`/api/posts/${postId}`);
+
+                expect(response.status).toBe(401);
+            });
+
+            it("should return 403 for another restaurant's post", async () => {
+                const getRes = await request(app)
+                    .get('/api/posts')
+                    .set('Authorization', bearer(authToken));
+                const postId = getRes.body.data[0].id;
+
+                const response = await request(app)
+                    .get(`/api/posts/${postId}`)
+                    .set('Authorization', bearer(ownerTokenFor('r-other')));
+
+                expect(response.status).toBe(403);
+                expect(response.body).toEqual({ success: false, error: 'Forbidden' });
+            });
+
+            it("should allow an ADMIN to read another restaurant's post", async () => {
+                const getRes = await request(app)
+                    .get('/api/posts')
+                    .set('Authorization', bearer(authToken));
+                const postId = getRes.body.data[0].id;
+
+                const response = await request(app)
+                    .get(`/api/posts/${postId}`)
+                    .set('Authorization', bearer(generateTokens('admin-1', mockUser.phone, 'r-admin-home', 'ADMIN').accessToken));
+
+                expect(response.status).toBe(200);
+                expect(response.body.data).toHaveProperty('id', postId);
             });
         });
 
@@ -712,7 +765,9 @@ describe('Posts Module', () => {
                     .delete(`/api/posts/${postId}`)
                     .set('Authorization', `Bearer ${authToken}`);
 
-                const getResponse = await request(app).get(`/api/posts/${postId}`);
+                const getResponse = await request(app)
+                    .get(`/api/posts/${postId}`)
+                    .set('Authorization', bearer(authToken));
                 expect(getResponse.status).toBe(404);
             });
 
@@ -1088,7 +1143,9 @@ describe('Posts Module', () => {
             it('should trigger manual publish and return stats', async () => {
                 mockTriggerManualPublish.mockResolvedValue({ published: 2, failed: 1, skipped: 0 });
 
-                const response = await request(app).post('/api/posts/actions/publish-all');
+                const response = await request(app)
+                    .post('/api/posts/actions/publish-all')
+                    .set('Authorization', bearer(adminToken));
 
                 expect(response.status).toBe(200);
                 expect(response.body.success).toBe(true);
@@ -1100,10 +1157,28 @@ describe('Posts Module', () => {
             it('should handle publish-all error', async () => {
                 mockTriggerManualPublish.mockRejectedValue(new Error('Cron failure'));
 
-                const response = await request(app).post('/api/posts/actions/publish-all');
+                const response = await request(app)
+                    .post('/api/posts/actions/publish-all')
+                    .set('Authorization', bearer(adminToken));
 
                 expect(response.status).toBe(500);
                 expect(response.body.success).toBe(false);
+            });
+
+            it('should return 401 without a token', async () => {
+                const response = await request(app).post('/api/posts/actions/publish-all');
+
+                expect(response.status).toBe(401);
+                expect(mockTriggerManualPublish).not.toHaveBeenCalled();
+            });
+
+            it('should return 403 for a non-ADMIN user', async () => {
+                const response = await request(app)
+                    .post('/api/posts/actions/publish-all')
+                    .set('Authorization', bearer(authToken));
+
+                expect(response.status).toBe(403);
+                expect(mockTriggerManualPublish).not.toHaveBeenCalled();
             });
         });
 
@@ -1238,7 +1313,9 @@ describe('Posts Module', () => {
 
         describe('POST /api/posts/:id/test-publish', () => {
             it('should return 404 when post is not found', async () => {
-                const response = await request(app).post('/api/posts/non-existent/test-publish');
+                const response = await request(app)
+                    .post('/api/posts/non-existent/test-publish')
+                    .set('Authorization', bearer(authToken));
 
                 expect(response.status).toBe(404);
                 expect(response.body.success).toBe(false);
@@ -1255,7 +1332,10 @@ describe('Posts Module', () => {
                     platforms: ['INSTAGRAM']
                 } as any);
 
-                const response = await request(app).post('/api/posts/test-pub-no-rest/test-publish');
+                // No restaurantId means no owner, so only an ADMIN gets past the ownership check
+                const response = await request(app)
+                    .post('/api/posts/test-pub-no-rest/test-publish')
+                    .set('Authorization', bearer(adminToken));
 
                 expect(response.status).toBe(400);
                 expect(response.body.success).toBe(false);
@@ -1276,7 +1356,9 @@ describe('Posts Module', () => {
                 const restCol = getRestaurantsCollection();
                 await restCol.insertOne({ _id: 'r-no-ig', name: 'No IG' } as any);
 
-                const response = await request(app).post('/api/posts/test-pub-no-ig/test-publish');
+                const response = await request(app)
+                    .post('/api/posts/test-pub-no-ig/test-publish')
+                    .set('Authorization', bearer(ownerTokenFor('r-no-ig')));
 
                 expect(response.status).toBe(400);
                 expect(response.body.success).toBe(false);
@@ -1308,7 +1390,9 @@ describe('Posts Module', () => {
                     success: true, externalPostId: 'ig-123', retryable: false
                 });
 
-                const response = await request(app).post('/api/posts/test-pub-ok/test-publish');
+                const response = await request(app)
+                    .post('/api/posts/test-pub-ok/test-publish')
+                    .set('Authorization', bearer(ownerTokenFor('r-test-ok')));
 
                 expect(response.status).toBe(200);
                 expect(response.body.success).toBe(true);
@@ -1339,11 +1423,39 @@ describe('Posts Module', () => {
 
                 mockPublishPost.mockRejectedValueOnce(new Error('Diagnostic failure'));
 
-                const response = await request(app).post('/api/posts/test-pub-err/test-publish');
+                const response = await request(app)
+                    .post('/api/posts/test-pub-err/test-publish')
+                    .set('Authorization', bearer(ownerTokenFor('r-test-err')));
 
                 expect(response.status).toBe(500);
                 expect(response.body.success).toBe(false);
                 expect(response.body.error).toBe('Diagnostic failure');
+            });
+
+            it('should return 401 without a token', async () => {
+                const response = await request(app).post('/api/posts/non-existent/test-publish');
+
+                expect(response.status).toBe(401);
+            });
+
+            it("should return 403 for another restaurant's post", async () => {
+                const col = getPostsCollection();
+                await col.insertOne({
+                    _id: 'test-pub-other',
+                    type: 'IMAGE',
+                    caption: 'Someone else',
+                    thumbnail: 'https://example.com/img.jpg',
+                    platform: 'INSTAGRAM',
+                    restaurantId: 'r-test-other'
+                } as any);
+
+                const response = await request(app)
+                    .post('/api/posts/test-pub-other/test-publish')
+                    .set('Authorization', bearer(authToken));
+
+                expect(response.status).toBe(403);
+                expect(response.body.error).toBe('Forbidden');
+                expect(mockPublishPost).not.toHaveBeenCalled();
             });
         });
 
@@ -1355,7 +1467,9 @@ describe('Posts Module', () => {
                 ];
                 mockGetRecentPublishAttempts.mockReturnValue(mockAttempts);
 
-                const response = await request(app).get('/api/posts/actions/publish-log');
+                const response = await request(app)
+                    .get('/api/posts/actions/publish-log')
+                    .set('Authorization', bearer(adminToken));
 
                 expect(response.status).toBe(200);
                 expect(response.body.success).toBe(true);
@@ -1365,10 +1479,27 @@ describe('Posts Module', () => {
             it('should handle publish-log error', async () => {
                 mockGetRecentPublishAttempts.mockImplementation(() => { throw new Error('Log error'); });
 
-                const response = await request(app).get('/api/posts/actions/publish-log');
+                const response = await request(app)
+                    .get('/api/posts/actions/publish-log')
+                    .set('Authorization', bearer(adminToken));
 
                 expect(response.status).toBe(500);
                 expect(response.body.success).toBe(false);
+            });
+
+            it('should return 401 without a token', async () => {
+                const response = await request(app).get('/api/posts/actions/publish-log');
+
+                expect(response.status).toBe(401);
+            });
+
+            it('should return 403 for a non-ADMIN user', async () => {
+                const response = await request(app)
+                    .get('/api/posts/actions/publish-log')
+                    .set('Authorization', bearer(authToken));
+
+                expect(response.status).toBe(403);
+                expect(mockGetRecentPublishAttempts).not.toHaveBeenCalled();
             });
         });
 
@@ -1402,7 +1533,9 @@ describe('Posts Module', () => {
 
                 mockFindPostById.mockImplementation(actualPostsDb.findPostById);
 
-                const response = await request(app).post('/api/posts/pub-1/publish');
+                const response = await request(app)
+                    .post('/api/posts/pub-1/publish')
+                    .set('Authorization', bearer(ownerTokenFor('r1-pub')));
 
                 expect(response.status).toBe(200);
                 expect(response.body.success).toBe(true);
@@ -1412,7 +1545,9 @@ describe('Posts Module', () => {
             it('should return 404 when post not found', async () => {
                 mockFindPostById.mockResolvedValue(null);
 
-                const response = await request(app).post('/api/posts/nonexistent/publish');
+                const response = await request(app)
+                    .post('/api/posts/nonexistent/publish')
+                    .set('Authorization', bearer(authToken));
 
                 expect(response.status).toBe(404);
                 expect(response.body.error).toBe('Post not found');
@@ -1428,7 +1563,9 @@ describe('Posts Module', () => {
                     platform: 'INSTAGRAM'
                 });
 
-                const response = await request(app).post('/api/posts/pub-2/publish');
+                const response = await request(app)
+                    .post('/api/posts/pub-2/publish')
+                    .set('Authorization', bearer(adminToken));
 
                 expect(response.status).toBe(400);
                 expect(response.body.error).toContain('Cannot publish');
@@ -1448,7 +1585,9 @@ describe('Posts Module', () => {
 
                 mockFindPostById.mockImplementation(actualPostsDb.findPostById);
 
-                const response = await request(app).post('/api/posts/pub-3/publish');
+                const response = await request(app)
+                    .post('/api/posts/pub-3/publish')
+                    .set('Authorization', bearer(adminToken));
 
                 expect(response.status).toBe(400);
                 expect(response.body.error).toContain('no associated restaurant');
@@ -1473,7 +1612,9 @@ describe('Posts Module', () => {
 
                 mockFindPostById.mockImplementation(actualPostsDb.findPostById);
 
-                const response = await request(app).post('/api/posts/pub-4/publish');
+                const response = await request(app)
+                    .post('/api/posts/pub-4/publish')
+                    .set('Authorization', bearer(ownerTokenFor('r-no-creds')));
 
                 expect(response.status).toBe(400);
                 expect(response.body.error).toContain('Instagram not connected');
@@ -1507,7 +1648,9 @@ describe('Posts Module', () => {
 
                 mockFindPostById.mockImplementation(actualPostsDb.findPostById);
 
-                const response = await request(app).post('/api/posts/pub-5/publish');
+                const response = await request(app)
+                    .post('/api/posts/pub-5/publish')
+                    .set('Authorization', bearer(ownerTokenFor('r1-fail')));
 
                 expect(response.status).toBe(502);
                 expect(response.body.success).toBe(false);
@@ -1542,7 +1685,9 @@ describe('Posts Module', () => {
 
                 mockFindPostById.mockImplementation(actualPostsDb.findPostById);
 
-                const response = await request(app).post('/api/posts/pub-6/publish');
+                const response = await request(app)
+                    .post('/api/posts/pub-6/publish')
+                    .set('Authorization', bearer(ownerTokenFor('r1-retry')));
 
                 expect(response.status).toBe(200);
                 expect(response.body.success).toBe(true);
@@ -1551,7 +1696,9 @@ describe('Posts Module', () => {
             it('should handle publish route internal error', async () => {
                 mockFindPostById.mockRejectedValue(new Error('Database error'));
 
-                const response = await request(app).post('/api/posts/pub-err/publish');
+                const response = await request(app)
+                    .post('/api/posts/pub-err/publish')
+                    .set('Authorization', bearer(authToken));
 
                 expect(response.status).toBe(500);
                 expect(response.body.success).toBe(false);
@@ -1585,7 +1732,9 @@ describe('Posts Module', () => {
 
                 mockFindPostById.mockImplementation(actualPostsDb.findPostById);
 
-                const response = await request(app).post('/api/posts/pub-fb-fail/publish');
+                const response = await request(app)
+                    .post('/api/posts/pub-fb-fail/publish')
+                    .set('Authorization', bearer(ownerTokenFor('r1-fb-fail')));
 
                 expect(response.status).toBe(502);
                 expect(response.body.success).toBe(false);
@@ -1624,7 +1773,9 @@ describe('Posts Module', () => {
                 // only if the postsCol.updateOne inside the catch throws)
                 mockFindPostById.mockImplementation(actualPostsDb.findPostById);
 
-                const response = await request(app).post('/api/posts/pub-revert-fail/publish');
+                const response = await request(app)
+                    .post('/api/posts/pub-revert-fail/publish')
+                    .set('Authorization', bearer(ownerTokenFor('r1-revert-fail')));
 
                 // Should still return 500 even when inner revert logic runs
                 expect(response.status).toBe(500);
@@ -1678,8 +1829,13 @@ describe('Posts Module', () => {
                     .mockResolvedValueOnce({ success: true, externalPostId: 'ig-media-1', retryable: false })
                     .mockResolvedValueOnce({ success: false, error: 'Facebook rejected the post', retryable: false });
 
-                const igResponse = await request(app).post('/api/posts/pub-ig-independent/publish');
-                const fbResponse = await request(app).post('/api/posts/pub-fb-independent/publish');
+                const independenceToken = bearer(ownerTokenFor('r1-independence'));
+                const igResponse = await request(app)
+                    .post('/api/posts/pub-ig-independent/publish')
+                    .set('Authorization', independenceToken);
+                const fbResponse = await request(app)
+                    .post('/api/posts/pub-fb-independent/publish')
+                    .set('Authorization', independenceToken);
 
                 expect(igResponse.status).toBe(200);
                 expect(igResponse.body.success).toBe(true);
@@ -1700,10 +1856,44 @@ describe('Posts Module', () => {
                 // Instagram post can never be re-published, so publishPost is
                 // never invoked for it again.
                 mockPublishPost.mockClear();
-                const reattempt = await request(app).post('/api/posts/pub-ig-independent/publish');
+                const reattempt = await request(app)
+                    .post('/api/posts/pub-ig-independent/publish')
+                    .set('Authorization', independenceToken);
                 expect(reattempt.status).toBe(400);
                 expect(reattempt.body.error).toContain('Cannot publish a post with status POSTED');
                 expect(mockPublishPost).not.toHaveBeenCalled();
+            });
+
+            it('should return 401 without a token', async () => {
+                const response = await request(app).post('/api/posts/pub-any/publish');
+
+                expect(response.status).toBe(401);
+                expect(mockPublishPost).not.toHaveBeenCalled();
+            });
+
+            it("should return 403 for another restaurant's post and leave it SCHEDULED", async () => {
+                const col = getPostsCollection();
+                await col.insertOne({
+                    _id: 'pub-other-restaurant',
+                    status: 'SCHEDULED',
+                    type: 'IMAGE',
+                    caption: 'Not yours',
+                    thumbnail: '/img.jpg',
+                    platform: 'INSTAGRAM',
+                    restaurantId: 'r1-other-owner'
+                } as any);
+
+                mockFindPostById.mockImplementation(actualPostsDb.findPostById);
+
+                const response = await request(app)
+                    .post('/api/posts/pub-other-restaurant/publish')
+                    .set('Authorization', bearer(authToken));
+
+                expect(response.status).toBe(403);
+                expect(response.body.error).toBe('Forbidden');
+                expect(mockPublishPost).not.toHaveBeenCalled();
+                const stored = await col.findOne({ _id: 'pub-other-restaurant' } as any);
+                expect(stored?.status).toBe('SCHEDULED');
             });
         });
     });
