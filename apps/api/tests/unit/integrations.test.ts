@@ -87,6 +87,24 @@ const ownerAuth = `Bearer ${generateAuthToken()}`;
 const adminAuth = `Bearer ${generateAdminAuthToken()}`;
 const otherOwnerAuth = `Bearer ${generateTokens('u-other', mockUser.phone, 'r-other', 'OWNER').accessToken}`;
 
+// Seed a pending account selection straight into the DB (bypassing the callback).
+const insertPendingSelection = async (restaurantId: string) => {
+    const selectionId = crypto.randomBytes(16).toString('hex');
+    await realConnection.getOauthSessionsCollection().insertOne({
+        type: 'pending_selection',
+        sessionId: selectionId,
+        accounts: [
+            { id: 'acc1', username: 'user1', name: 'User One' },
+            { id: 'acc2', username: 'user2', name: 'User Two' }
+        ],
+        accessToken: 'test-token',
+        tokenExpiresAt: new Date(Date.now() + 86400000),
+        restaurantId,
+        expiresAt: new Date(Date.now() + 10 * 60 * 1000)
+    } as any);
+    return selectionId;
+};
+
 describe('Integration Routes', () => {
 
     beforeEach(async () => {
@@ -640,23 +658,9 @@ describe('Integration Routes', () => {
         });
 
         it('should fail when restaurant id is missing in pending and request', async () => {
-            mockHandleOAuthCallback.mockReturnValue({
-                success: true,
-                accessToken: 'test-token',
-                tokenExpiresAt: new Date(),
-                accounts: [
-                    { id: 'acc1', username: 'user1', name: 'User One' },
-                    { id: 'acc2', username: 'user2', name: 'User Two' }
-                ],
-                restaurantId: ''
-            });
-            mockValidateStateToken.mockReturnValue({ valid: true, restaurantId: '' });
-
-            const seedResponse = await request(app)
-                .post('/api/integrations/instagram/callback')
-                .send({ code: 'valid', state: 'valid' });
-
-            const selectionId = seedResponse.body.data.selectionId;
+            // The callback now refuses a state with no restaurant, so a pending
+            // selection without one can only be an older record: seed it directly.
+            const selectionId = await insertPendingSelection('');
 
             const response = await request(app)
                 .post('/api/integrations/instagram/select-account').set('Authorization', ownerAuth)
@@ -983,8 +987,8 @@ describe('Integration Routes', () => {
         });
 
         it('select-account returns 403 when the body names a restaurant the caller does not own', async () => {
-            // Popup flow: the pending session has no restaurantId, so the body's is used
-            const selectionId = await seedPendingSelection('');
+            // Older pending session with no restaurantId, so the body's is used
+            const selectionId = await insertPendingSelection('');
 
             const response = await request(app)
                 .post('/api/integrations/instagram/select-account')
