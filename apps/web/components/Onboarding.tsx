@@ -187,16 +187,30 @@ const Onboarding: React.FC<OnboardingProps> = ({ onComplete }) => {
                 if (!isMountedRef.current) return;
                 if (result) {
                     setEmail(result.email);
-                    setEmailStatus('verified');
-                    setEmailError(null);
                     const savedName = localStorage.getItem('rp_onboarding_name');
                     if (savedName) {
                         setUserName(savedName);
                         localStorage.removeItem('rp_onboarding_name');
                     }
-                    authAPI.verifyEmail(result.idToken).catch(() => {
-                        // Non-fatal: email locally verified; persisted on restaurantAPI.create
-                    });
+                    // The server must record the verification: POST /restaurant refuses
+                    // an unverified user, so a silent failure here only resurfaced later
+                    // as a generic error on Get Started. Show it now instead.
+                    return authAPI.verifyEmail(result.idToken)
+                        .then(() => {
+                            if (!isMountedRef.current) return;
+                            setEmailStatus('verified');
+                            setEmailError(null);
+                        })
+                        .catch((apiErr: unknown) => {
+                            if (!isMountedRef.current) return;
+                            emailVerificationAttempted = false;
+                            const message = apiErr instanceof Error && apiErr.message && !/^HTTP \d+$/.test(apiErr.message)
+                                ? apiErr.message
+                                : 'We could not save your verified email. Please try again.';
+                            console.error('[email-verification] verify-email failed', { message });
+                            setEmailStatus('error');
+                            setEmailError(message);
+                        });
                 } else {
                     setEmailStatus('error');
                     setEmailError('Could not verify email. Please try again.');
@@ -401,7 +415,14 @@ const Onboarding: React.FC<OnboardingProps> = ({ onComplete }) => {
 
             onComplete(result.restaurant);
         } catch (err: any) {
-            setError('Something went wrong. Please try again.');
+            const message: string = err?.message || '';
+            if (/email must be verified/i.test(message)) {
+                setError('Your email is not verified yet. Go back to step 1 and verify it again.');
+            } else if (message && !/^HTTP \d+$/.test(message)) {
+                setError(`Something went wrong (${message}). Please try again.`);
+            } else {
+                setError('Something went wrong. Please try again.');
+            }
         } finally {
             setIsSubmitting(false);
         }

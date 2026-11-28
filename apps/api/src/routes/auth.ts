@@ -12,6 +12,15 @@ const log = createLogger('auth');
 
 const router = express.Router();
 
+const EMAIL_TAKEN_MESSAGE =
+    'This email is already linked to another RestroPulse account. Use a different email, or sign in with the phone number on that account.';
+
+/** True when `email` already belongs to a user other than `userId`. */
+async function emailTakenByAnotherUser(email: string, userId: string): Promise<boolean> {
+    const existing = await findUserByEmail(email);
+    return !!existing && existing.id !== userId;
+}
+
 // Generate 6-digit OTP (for development fallback)
 function generateOtp(): string {
     return Math.floor(100000 + Math.random() * 900000).toString();
@@ -321,6 +330,9 @@ router.post('/verify-email', requireAuth, handle(async (req: Request, res: Respo
     // to a real email inbox to click the magic link. Production requests must take
     // the Firebase ID token path below.
     if (devEmail && process.env.NODE_ENV !== 'production') {
+        if (await emailTakenByAnotherUser(devEmail, userId)) {
+            return res.status(409).json({ success: false, error: EMAIL_TAKEN_MESSAGE });
+        }
         await updateUser(userId, { email: devEmail, emailVerified: true });
         log.warn({ userId, devEmail }, 'verify-email: dev bypass used');
         return res.json({ success: true, message: 'Email verified (dev bypass)' });
@@ -347,7 +359,23 @@ router.post('/verify-email', requireAuth, handle(async (req: Request, res: Respo
         return res.status(400).json({ success: false, error: 'Token does not prove email ownership' });
     }
 
-    await updateUser(userId, { email: verifiedEmail, emailVerified: true });
+    // users.email has a unique index, so an email that already belongs to another
+    // account would throw a duplicate-key error (a bare 500). Answer with a clear
+    // 409 the onboarding screen can show instead.
+    if (await emailTakenByAnotherUser(verifiedEmail, userId)) {
+        log.warn({ userId }, 'verify-email: email already linked to another account');
+        return res.status(409).json({ success: false, error: EMAIL_TAKEN_MESSAGE });
+    }
+
+    try {
+        await updateUser(userId, { email: verifiedEmail, emailVerified: true });
+    } catch (err) {
+        if ((err as { code?: number })?.code === 11000) {
+            log.warn({ userId }, 'verify-email: duplicate email on update');
+            return res.status(409).json({ success: false, error: EMAIL_TAKEN_MESSAGE });
+        }
+        throw err;
+    }
     res.json({ success: true, message: 'Email verified successfully' });
 }));
 
