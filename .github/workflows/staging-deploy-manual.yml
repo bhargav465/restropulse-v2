@@ -300,11 +300,14 @@ jobs:
           else
             CORS_EASTASIA=$(echo "$CORS_BASE" | sed 's/\.6\./.eastasia.6./g')
           fi
+          # Values only: these names are already sticky on the staging slot.
+          # --slot-settings would write slotConfigNames on the live app, which
+          # the staging-only deploy identity can't (and shouldn't) touch.
           az webapp config appsettings set \
             --name ${{ vars.AZURE_WEBAPP_NAME_PROD || 'restropulse-prod-api' }} \
             --resource-group ${{ vars.AZURE_RESOURCE_GROUP || 'restropulse-prod-rg' }} \
             --slot staging \
-            --slot-settings \
+            --settings \
               NODE_ENV=staging \
               CORS_ORIGIN="$CORS_BASE,$CORS_EASTASIA" \
               CONTENT_GENERATOR_BACKEND=ai \
@@ -367,11 +370,14 @@ jobs:
           cd pruned && zip -r ../api-deploy.zip . && cd ..
           API_BUNDLE_SHA256=$(sha256sum api-deploy.zip | awk '{print $1}')
           DEPLOYED_AT=$(date -u +'%Y-%m-%dT%H:%M:%SZ')
+          # Values only: these names are already sticky on the staging slot.
+          # --slot-settings would write slotConfigNames on the live app, which
+          # the staging-only deploy identity can't (and shouldn't) touch.
           az webapp config appsettings set \
             --name ${{ vars.AZURE_WEBAPP_NAME_PROD || 'restropulse-prod-api' }} \
             --resource-group ${{ vars.AZURE_RESOURCE_GROUP || 'restropulse-prod-rg' }} \
             --slot staging \
-            --slot-settings \
+            --settings \
               APP_GIT_SHA="${{ github.sha }}" \
               APP_DEPLOY_RUN_ID="${{ github.run_id }}" \
               APP_DEPLOYED_AT="$DEPLOYED_AT" \
