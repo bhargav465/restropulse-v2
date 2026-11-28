@@ -675,6 +675,18 @@ describe('Onboarding Component', () => {
         expect(authAPI.verifyEmail).toHaveBeenCalledWith('mock-firebase-id-token');
     });
 
+    it('should show the server error when saving the verified email fails', async () => {
+        mockEmailVerified('taken@email.com');
+        (authAPI.verifyEmail as any).mockRejectedValue(new Error('This email is already linked to another RestroPulse account. Use a different email, or sign in with the phone number on that account.'));
+        render(<Onboarding onComplete={mockOnComplete} />);
+        await waitFor(() => expect(screen.getByRole('button', { name: /Confirm email verification/i })).toBeInTheDocument());
+        fireEvent.click(screen.getByRole('button', { name: /Confirm email verification/i }));
+        await waitFor(() => {
+            expect(screen.getByText(/already linked to another RestroPulse account/i)).toBeInTheDocument();
+        });
+        expect(screen.queryByText(/^Email verified$/i)).not.toBeInTheDocument();
+    });
+
     it('should show error when verification fails after clicking confirm', async () => {
         (isEmailSignInLink as ReturnType<typeof vi.fn>).mockReturnValue(true);
         (completeEmailVerification as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('Link expired'));

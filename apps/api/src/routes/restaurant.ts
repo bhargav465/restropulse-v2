@@ -44,18 +44,18 @@ router.post('/', requireAuth, handle(async (req: Request, res: Response<ApiRespo
         return res.status(400).json({ success: false, error: 'User already has a restaurant' });
     }
 
-    const { name, cuisine, location, sourceCity, accountManager, userName, email } = req.body;
+    const { name, cuisine, location, sourceCity, accountManager, userName } = req.body;
 
     if (!name || !cuisine) {
         return res.status(400).json({ success: false, error: 'Restaurant name and cuisine are required' });
     }
 
-    // Update user name and email if provided
-    if (userName || email) {
-        const userUpdate: Record<string, string> = {};
-        if (userName) userUpdate.name = userName;
-        if (email) userUpdate.email = email;
-        await updateUser(userId, userUpdate);
+    // Update the user's name. The email was already set, and proven, by
+    // /auth/verify-email (emailVerified is checked above), so an email in this
+    // body is ignored: taking it would let an unverified address replace the
+    // verified one, and a duplicate would hit the unique users.email index.
+    if (userName) {
+        await updateUser(userId, { name: userName });
     }
 
     const restaurant = await createRestaurant({

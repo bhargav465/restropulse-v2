@@ -356,4 +356,51 @@ describe('Auth Routes - Combined Tests', () => {
             expect(res2.status).toBe(400);
         });
     });
+    describe('POST /api/auth/verify-email', () => {
+        const authed = () => mockVerifyToken.mockReturnValue({ userId: 'u-verify', type: 'access' });
+
+        it('returns 409 when the verified email belongs to another account', async () => {
+            authed();
+            mockVerifyFirebaseToken.mockResolvedValue({ uid: 'fb-email', email: 'taken@test.com', email_verified: true });
+            mockFindUserByEmail.mockResolvedValue({ id: 'someone-else', email: 'taken@test.com' });
+
+            const res = await request(app)
+                .post('/api/auth/verify-email')
+                .set('Authorization', 'Bearer valid')
+                .send({ idToken: 'email-link-token' });
+
+            expect(res.status).toBe(409);
+            expect(res.body.error).toMatch(/already linked to another RestroPulse account/i);
+            expect(mockUpdateUser).not.toHaveBeenCalled();
+        });
+
+        it('returns 409 when the update hits the unique email index', async () => {
+            authed();
+            mockVerifyFirebaseToken.mockResolvedValue({ uid: 'fb-email', email: 'race@test.com', email_verified: true });
+            mockFindUserByEmail.mockResolvedValue(null);
+            mockUpdateUser.mockRejectedValue(Object.assign(new Error('E11000 duplicate key'), { code: 11000 }));
+
+            const res = await request(app)
+                .post('/api/auth/verify-email')
+                .set('Authorization', 'Bearer valid')
+                .send({ idToken: 'email-link-token' });
+
+            expect(res.status).toBe(409);
+        });
+
+        it('verifies when the email is free or already the caller\'s own', async () => {
+            authed();
+            mockVerifyFirebaseToken.mockResolvedValue({ uid: 'fb-email', email: 'mine@test.com', email_verified: true });
+            mockFindUserByEmail.mockResolvedValue({ id: 'u-verify', email: 'mine@test.com' });
+            mockUpdateUser.mockResolvedValue({ id: 'u-verify', email: 'mine@test.com', emailVerified: true });
+
+            const res = await request(app)
+                .post('/api/auth/verify-email')
+                .set('Authorization', 'Bearer valid')
+                .send({ idToken: 'email-link-token' });
+
+            expect(res.status).toBe(200);
+            expect(mockUpdateUser).toHaveBeenCalledWith('u-verify', { email: 'mine@test.com', emailVerified: true });
+        });
+    });
 });
