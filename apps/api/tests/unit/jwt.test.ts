@@ -72,6 +72,11 @@ describe('jwtSecretProblem', () => {
         expect(jwtSecretProblem(DEV_JWT_SECRET)).toMatch(/default/);
     });
 
+    it('flags the Key Vault provisioning placeholder', async () => {
+        const { jwtSecretProblem } = await import('../../src/services/jwt.js');
+        expect(jwtSecretProblem('PLACEHOLDER - replace with actual value')).toMatch(/placeholder/i);
+    });
+
     it('flags a short secret and accepts a long random one', async () => {
         const { jwtSecretProblem } = await import('../../src/services/jwt.js');
         expect(jwtSecretProblem('short-secret')).toMatch(/32 characters/);

@@ -6,6 +6,7 @@ import { publishPost, applyPublishResult, triggerManualPublish, getRecentPublish
 import { ApiResponse, Post, isPostPastApprovalDeadline, Platform, PLATFORM_POST_TYPES } from '@restropulse/shared';
 import { handle } from '../middleware/async-handler.js';
 import { requireAuth } from '../middleware/auth.js';
+import { requireRole } from '../middleware/require-role.js';
 import { enforcePlanLimits } from '../middleware/enforce-plan-limits.js';
 import { createLogger } from '@restropulse/telemetry/server';
 
@@ -40,6 +41,16 @@ function inferExtension(contentType: string | null, sourceUrl: string): string {
 
 const router = express.Router();
 
+/**
+ * True when the authenticated caller may act on a post: it belongs to their
+ * restaurant, or they are a platform ADMIN. Must be used after requireAuth.
+ * Mirrors the ownership check on GET /:id/media/download.
+ */
+function canAccessPost(req: Request, post: { restaurantId?: string } | null | undefined): boolean {
+    if (req.user?.role === 'ADMIN') return true;
+    return !!post?.restaurantId && post.restaurantId === req.user?.restaurantId;
+}
+
 // Get all posts
 router.get('/', requireAuth, handle(async (req: Request, res: Response<ApiResponse<Post[]>>) => {
     const posts = await findAllPosts(req.user!.restaurantId);
@@ -51,7 +62,7 @@ router.get('/', requireAuth, handle(async (req: Request, res: Response<ApiRespon
 
 // Trigger manual publishing of all due posts (admin endpoint)
 // NOTE: This route must be defined before /:id to avoid matching 'actions' as an id
-router.post('/actions/publish-all', handle(async (_req: Request, res: Response<ApiResponse>) => {
+router.post('/actions/publish-all', requireAuth, requireRole('ADMIN'), handle(async (_req: Request, res: Response<ApiResponse>) => {
     const stats = await triggerManualPublish();
     res.json({
         success: true,
@@ -61,7 +72,7 @@ router.post('/actions/publish-all', handle(async (_req: Request, res: Response<A
 }));
 
 // Get recent publishing activity (monitoring endpoint)
-router.get('/actions/publish-log', handle(async (_req: Request, res: Response<ApiResponse>) => {
+router.get('/actions/publish-log', requireAuth, requireRole('ADMIN'), handle(async (_req: Request, res: Response<ApiResponse>) => {
     const attempts = getRecentPublishAttempts();
     res.json({
         success: true,
@@ -70,9 +81,16 @@ router.get('/actions/publish-log', handle(async (_req: Request, res: Response<Ap
 }));
 
 // Get post by ID
-router.get('/:id', handle(async (req: Request, res: Response<ApiResponse<Post>>) => {
+router.get('/:id', requireAuth, handle(async (req: Request, res: Response<ApiResponse<Post>>) => {
     const { id } = req.params;
     const post = await findPostById(id);
+
+    if (post && !canAccessPost(req, post as any)) {
+        return res.status(403).json({
+            success: false,
+            error: 'Forbidden'
+        });
+    }
 
     if (post) {
         res.json({
@@ -346,13 +364,16 @@ router.put('/:id', requireAuth, handle(async (req: Request, res: Response<ApiRes
 
 // Diagnostic: dry-run publish that returns full results without updating DB
 // Use this to test the CDN upload + IG container flow in isolation
-router.post('/:id/test-publish', async (req: Request, res: Response) => {
+router.post('/:id/test-publish', requireAuth, async (req: Request, res: Response) => {
     try {
         const { id } = req.params;
         const post = await findPostById(id);
 
         if (!post) {
             return res.status(404).json({ success: false, error: 'Post not found' });
+        }
+        if (!canAccessPost(req, post as any)) {
+            return res.status(403).json({ success: false, error: 'Forbidden' });
         }
 
         const restaurantId = (post as any).restaurantId;
@@ -415,7 +436,7 @@ router.post('/:id/test-publish', async (req: Request, res: Response) => {
 });
 
 // Publish a specific post immediately (manual trigger)
-router.post('/:id/publish', async (req: Request, res: Response<ApiResponse>) => {
+router.post('/:id/publish', requireAuth, async (req: Request, res: Response<ApiResponse>) => {
     const postsCol = getPostsCollection();
     let postId: string | null = null;
 
@@ -428,6 +449,13 @@ router.post('/:id/publish', async (req: Request, res: Response<ApiResponse>) => 
             return res.status(404).json({
                 success: false,
                 error: 'Post not found'
+            });
+        }
+
+        if (!canAccessPost(req, post as any)) {
+            return res.status(403).json({
+                success: false,
+                error: 'Forbidden'
             });
         }
 

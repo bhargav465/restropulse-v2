@@ -142,7 +142,8 @@ describe('Integration Tests - Complete Workflows', () => {
 
             // 2. Get the created post
             const getResponse = await request(app)
-                .get(`/api/posts/${postId}`);
+                .get(`/api/posts/${postId}`)
+                .set('Authorization', `Bearer ${authToken}`);
 
             expect(getResponse.status).toBe(200);
             expect(getResponse.body.data.caption).toBe('Test Post');
@@ -168,7 +169,8 @@ describe('Integration Tests - Complete Workflows', () => {
 
             // 5. Verify deletion
             const verifyResponse = await request(app)
-                .get(`/api/posts/${postId}`);
+                .get(`/api/posts/${postId}`)
+                .set('Authorization', `Bearer ${authToken}`);
 
             expect(verifyResponse.status).toBe(404);
         });
@@ -198,7 +200,8 @@ describe('Integration Tests - Complete Workflows', () => {
                 });
 
             let getResponse = await request(app)
-                .get(`/api/posts/${postId}`);
+                .get(`/api/posts/${postId}`)
+                .set('Authorization', `Bearer ${authToken}`);
 
             expect(getResponse.body.data.status).toBe('CHANGES_REQUESTED');
 
@@ -218,7 +221,8 @@ describe('Integration Tests - Complete Workflows', () => {
                 .send({ status: 'SCHEDULED' });
 
             getResponse = await request(app)
-                .get(`/api/posts/${postId}`);
+                .get(`/api/posts/${postId}`)
+                .set('Authorization', `Bearer ${authToken}`);
 
             expect(getResponse.body.data.status).toBe('SCHEDULED');
         });

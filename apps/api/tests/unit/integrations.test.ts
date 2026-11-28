@@ -77,8 +77,15 @@ const useActualImplementation = async () => {
 };
 
 // Import App (Dynamic)
-const { createTestApp } = await import('../helpers/testHelper.js');
+const { createTestApp, mockUser, generateAuthToken, generateAdminAuthToken } = await import('../helpers/testHelper.js');
+const { generateTokens } = await import('../../src/services/jwt.js');
 const app = createTestApp();
+
+// Auth headers: OWNER of the seeded restaurant r1, a platform ADMIN, and an
+// OWNER of a different restaurant (for ownership 403 checks).
+const ownerAuth = `Bearer ${generateAuthToken()}`;
+const adminAuth = `Bearer ${generateAdminAuthToken()}`;
+const otherOwnerAuth = `Bearer ${generateTokens('u-other', mockUser.phone, 'r-other', 'OWNER').accessToken}`;
 
 describe('Integration Routes', () => {
 
@@ -109,7 +116,7 @@ describe('Integration Routes', () => {
             });
 
             const response = await request(app)
-                .get('/api/integrations/instagram/oauth-url')
+                .get('/api/integrations/instagram/oauth-url').set('Authorization', ownerAuth)
                 .query({ restaurantId: 'r1' });
 
             expect(response.status).toBe(200);
@@ -121,7 +128,7 @@ describe('Integration Routes', () => {
             mockGenerateOAuthUrl.mockReturnValue({ url: 'https://test', state: 's' });
 
             await request(app)
-                .get('/api/integrations/instagram/oauth-url')
+                .get('/api/integrations/instagram/oauth-url').set('Authorization', ownerAuth)
                 .query({ restaurantId: 'r1' });
 
             expect(mockGenerateOAuthUrl).toHaveBeenCalledWith('r1', false);
@@ -132,7 +139,7 @@ describe('Integration Routes', () => {
             mockGenerateOAuthUrl.mockReturnValue({ url: 'https://test', state: 's' });
 
             await request(app)
-                .get('/api/integrations/instagram/oauth-url')
+                .get('/api/integrations/instagram/oauth-url').set('Authorization', ownerAuth)
                 .query({ restaurantId: 'r1', onboarding: 'true' });
 
             expect(mockGenerateOAuthUrl).toHaveBeenCalledWith('r1', true);
@@ -142,7 +149,7 @@ describe('Integration Routes', () => {
             mockIsInstagramConfigured.mockReturnValue(false);
 
             const response = await request(app)
-                .get('/api/integrations/instagram/oauth-url')
+                .get('/api/integrations/instagram/oauth-url').set('Authorization', ownerAuth)
                 .query({ restaurantId: 'r1' });
 
             expect(response.status).toBe(503);
@@ -150,7 +157,7 @@ describe('Integration Routes', () => {
 
         it('should fail without restaurantId', async () => {
             const response = await request(app)
-                .get('/api/integrations/instagram/oauth-url');
+                .get('/api/integrations/instagram/oauth-url').set('Authorization', ownerAuth);
 
             expect(response.status).toBe(400);
         });
@@ -160,7 +167,7 @@ describe('Integration Routes', () => {
             mockGenerateOAuthUrl.mockImplementation(() => { throw new Error('Gen failed'); });
 
             const response = await request(app)
-                .get('/api/integrations/instagram/oauth-url')
+                .get('/api/integrations/instagram/oauth-url').set('Authorization', ownerAuth)
                 .query({ restaurantId: 'r1' });
 
             expect(response.status).toBe(500);
@@ -393,7 +400,7 @@ describe('Integration Routes', () => {
             });
 
             const response = await request(app)
-                .get('/api/integrations/instagram/status/r1');
+                .get('/api/integrations/instagram/status/r1').set('Authorization', ownerAuth);
 
             expect(response.status).toBe(200);
             expect(response.body.data.connected).toBe(true);
@@ -410,7 +417,7 @@ describe('Integration Routes', () => {
             });
 
             const response = await request(app)
-                .get('/api/integrations/instagram/status/r1');
+                .get('/api/integrations/instagram/status/r1').set('Authorization', ownerAuth);
 
             expect(response.status).toBe(200);
             expect(response.body.data.connected).toBe(false);
@@ -430,7 +437,7 @@ describe('Integration Routes', () => {
             });
 
             const response = await request(app)
-                .get('/api/integrations/instagram/status/r1');
+                .get('/api/integrations/instagram/status/r1').set('Authorization', ownerAuth);
 
             expect(response.status).toBe(200);
             expect(response.body.data.connected).toBe(true);
@@ -451,7 +458,7 @@ describe('Integration Routes', () => {
             });
 
             const response = await request(app)
-                .get('/api/integrations/instagram/status/r1');
+                .get('/api/integrations/instagram/status/r1').set('Authorization', ownerAuth);
 
             expect(response.status).toBe(200);
             expect(response.body.data.tokenStatus).toBe('expiring_soon');
@@ -463,7 +470,7 @@ describe('Integration Routes', () => {
             });
 
             const response = await request(app)
-                .get('/api/integrations/instagram/status/r1');
+                .get('/api/integrations/instagram/status/r1').set('Authorization', ownerAuth);
 
             expect(response.status).toBe(500);
         });
@@ -471,7 +478,7 @@ describe('Integration Routes', () => {
         it('should handle restaurant not found', async () => {
             // We can let the real DB handle not found, or mock it.
             // Real DB returns null for invalid ID
-            const response = await request(app).get('/api/integrations/instagram/status/bad-id');
+            const response = await request(app).get('/api/integrations/instagram/status/bad-id').set('Authorization', adminAuth);
             expect(response.status).toBe(404);
         });
     });
@@ -484,7 +491,7 @@ describe('Integration Routes', () => {
             });
 
             const response = await request(app)
-                .delete('/api/integrations/instagram/disconnect/r1');
+                .delete('/api/integrations/instagram/disconnect/r1').set('Authorization', ownerAuth);
 
             expect(response.status).toBe(200);
 
@@ -495,7 +502,7 @@ describe('Integration Routes', () => {
         it('should return 404 when restaurant not found for disconnect (covers line 444)', async () => {
             // Use a non-existent restaurant ID so matchedCount will be 0
             const response = await request(app)
-                .delete('/api/integrations/instagram/disconnect/non-existent-restaurant');
+                .delete('/api/integrations/instagram/disconnect/non-existent-restaurant').set('Authorization', adminAuth);
 
             expect(response.status).toBe(404);
             expect(response.body.success).toBe(false);
@@ -508,7 +515,7 @@ describe('Integration Routes', () => {
             });
 
             const response = await request(app)
-                .delete('/api/integrations/instagram/disconnect/r1');
+                .delete('/api/integrations/instagram/disconnect/r1').set('Authorization', ownerAuth);
 
             expect(response.status).toBe(500);
         });
@@ -517,7 +524,7 @@ describe('Integration Routes', () => {
     describe('POST /api/integrations/instagram/select-account', () => {
         it('should fail when selectionId or accountId missing', async () => {
             const response = await request(app)
-                .post('/api/integrations/instagram/select-account')
+                .post('/api/integrations/instagram/select-account').set('Authorization', ownerAuth)
                 .send({});
 
             expect(response.status).toBe(400);
@@ -548,7 +555,7 @@ describe('Integration Routes', () => {
 
             // 3. Select
             const response = await request(app)
-                .post('/api/integrations/instagram/select-account')
+                .post('/api/integrations/instagram/select-account').set('Authorization', ownerAuth)
                 .send({ selectionId, accountId: 'acc1' });
 
             expect(response.status).toBe(200);
@@ -557,7 +564,7 @@ describe('Integration Routes', () => {
 
         it('should fail with invalid selectionId', async () => {
             const response = await request(app)
-                .post('/api/integrations/instagram/select-account')
+                .post('/api/integrations/instagram/select-account').set('Authorization', ownerAuth)
                 .send({ selectionId: 'invalid', accountId: 'acc1' });
 
             expect(response.status).toBe(404);
@@ -583,7 +590,7 @@ describe('Integration Routes', () => {
             const selectionId = seedResponse.body.data.selectionId;
 
             const response = await request(app)
-                .post('/api/integrations/instagram/select-account')
+                .post('/api/integrations/instagram/select-account').set('Authorization', ownerAuth)
                 .send({ selectionId, accountId: 'acc-missing' });
 
             expect(response.status).toBe(400);
@@ -611,7 +618,7 @@ describe('Integration Routes', () => {
             const selectionId = seedResponse.body.data.selectionId;
 
             const response = await request(app)
-                .post('/api/integrations/instagram/select-account')
+                .post('/api/integrations/instagram/select-account').set('Authorization', ownerAuth)
                 .send({ selectionId, accountId: 'acc1' });
 
             expect(response.status).toBe(400);
@@ -641,7 +648,7 @@ describe('Integration Routes', () => {
             });
 
             const response = await request(app)
-                .post('/api/integrations/instagram/select-account')
+                .post('/api/integrations/instagram/select-account').set('Authorization', ownerAuth)
                 .send({ selectionId: id, accountId: 'a1' });
 
             expect(response.status).toBe(500);
@@ -651,7 +658,7 @@ describe('Integration Routes', () => {
     describe('GET /api/integrations/instagram/pending-accounts/:selectionId', () => {
         it('should return 404 for unknown selection', async () => {
             const response = await request(app)
-                .get('/api/integrations/instagram/pending-accounts/unknown-selection');
+                .get('/api/integrations/instagram/pending-accounts/unknown-selection').set('Authorization', ownerAuth);
 
             expect(response.status).toBe(404);
             expect(response.body.success).toBe(false);
@@ -677,7 +684,7 @@ describe('Integration Routes', () => {
             const selectionId = seedResponse.body.data.selectionId;
 
             const response = await request(app)
-                .get(`/api/integrations/instagram/pending-accounts/${selectionId}`);
+                .get(`/api/integrations/instagram/pending-accounts/${selectionId}`).set('Authorization', ownerAuth);
 
             expect(response.status).toBe(200);
             expect(response.body.success).toBe(true);
@@ -690,7 +697,7 @@ describe('Integration Routes', () => {
             mockCheckAndRefreshTokenIfNeeded.mockResolvedValue(true);
 
             const response = await request(app)
-                .post('/api/integrations/instagram/refresh/r1');
+                .post('/api/integrations/instagram/refresh/r1').set('Authorization', ownerAuth);
 
             expect(response.status).toBe(200);
         });
@@ -699,14 +706,14 @@ describe('Integration Routes', () => {
             mockCheckAndRefreshTokenIfNeeded.mockResolvedValue(false);
 
             const response = await request(app)
-                .post('/api/integrations/instagram/refresh/r1');
+                .post('/api/integrations/instagram/refresh/r1').set('Authorization', ownerAuth);
 
             expect(response.status).toBe(400);
         });
 
         it('should handle exception', async () => {
             mockCheckAndRefreshTokenIfNeeded.mockRejectedValue(new Error('Fail'));
-            const response = await request(app).post('/api/integrations/instagram/refresh/r1');
+            const response = await request(app).post('/api/integrations/instagram/refresh/r1').set('Authorization', ownerAuth);
             expect(response.status).toBe(500);
         });
     });
@@ -714,7 +721,7 @@ describe('Integration Routes', () => {
     describe('POST /api/integrations/instagram/validate/:restaurantId', () => {
         it('should validate valid token', async () => {
             mockValidateToken.mockResolvedValue(true);
-            const response = await request(app).post('/api/integrations/instagram/validate/r1');
+            const response = await request(app).post('/api/integrations/instagram/validate/r1').set('Authorization', ownerAuth);
             expect(response.status).toBe(200);
             expect(response.body.data.valid).toBe(true);
         });
@@ -723,7 +730,7 @@ describe('Integration Routes', () => {
             // Covers lines 600-601: catch block in validate route
             mockValidateToken.mockRejectedValue(new Error('Meta API down'));
 
-            const response = await request(app).post('/api/integrations/instagram/validate/r1');
+            const response = await request(app).post('/api/integrations/instagram/validate/r1').set('Authorization', ownerAuth);
 
             expect(response.status).toBe(500);
             expect(response.body.success).toBe(false);
@@ -732,7 +739,7 @@ describe('Integration Routes', () => {
 
         it('should handle invalid token (updates DB)', async () => {
             mockValidateToken.mockResolvedValue(false);
-            const response = await request(app).post('/api/integrations/instagram/validate/r1');
+            const response = await request(app).post('/api/integrations/instagram/validate/r1').set('Authorization', ownerAuth);
             expect(response.status).toBe(200);
             expect(response.body.data.valid).toBe(false);
 
@@ -746,7 +753,7 @@ describe('Integration Routes', () => {
             const col = realConnection.getRestaurantsCollection();
             await col.updateOne({ _id: 'r1' } as any, { $unset: { instagramCredentials: '' } });
 
-            const response = await request(app).post('/api/integrations/instagram/validate/r1');
+            const response = await request(app).post('/api/integrations/instagram/validate/r1').set('Authorization', ownerAuth);
             expect(response.status).toBe(400);
         });
     });
@@ -756,7 +763,7 @@ describe('Integration Routes', () => {
             mockGetInstagramProfile.mockResolvedValue({ username: 'my_profile', name: 'My Profile' });
             mockCheckAndRefreshTokenIfNeeded.mockResolvedValue(true);
 
-            const response = await request(app).get('/api/integrations/instagram/profile/r1');
+            const response = await request(app).get('/api/integrations/instagram/profile/r1').set('Authorization', ownerAuth);
 
             expect(response.status).toBe(200);
             expect(response.body.data.username).toBe('my_profile');
@@ -766,7 +773,7 @@ describe('Integration Routes', () => {
             mockGetInstagramProfile.mockResolvedValue(null);
             mockCheckAndRefreshTokenIfNeeded.mockResolvedValue(true); // Token ok, but profile fetch failed
 
-            const response = await request(app).get('/api/integrations/instagram/profile/r1');
+            const response = await request(app).get('/api/integrations/instagram/profile/r1').set('Authorization', ownerAuth);
 
             expect(response.status).toBe(400);
         });
@@ -777,7 +784,7 @@ describe('Integration Routes', () => {
             const col = realConnection.getRestaurantsCollection();
             await col.updateOne({ _id: 'r1' } as any, { $unset: { instagramCredentials: '' } });
 
-            const response = await request(app).get('/api/integrations/instagram/profile/r1');
+            const response = await request(app).get('/api/integrations/instagram/profile/r1').set('Authorization', ownerAuth);
 
             expect(response.status).toBe(400);
             expect(response.body.error).toBe('No Instagram connection found');
@@ -787,11 +794,188 @@ describe('Integration Routes', () => {
             // checkAndRefreshTokenIfNeeded throws to trigger the catch block
             mockCheckAndRefreshTokenIfNeeded.mockRejectedValue(new Error('Token refresh network error'));
 
-            const response = await request(app).get('/api/integrations/instagram/profile/r1');
+            const response = await request(app).get('/api/integrations/instagram/profile/r1').set('Authorization', ownerAuth);
 
             expect(response.status).toBe(500);
             expect(response.body.success).toBe(false);
             expect(response.body.error).toBe('Failed to fetch profile');
+        });
+    });
+
+    describe('Authentication and ownership', () => {
+        const restaurantScopedRoutes: Array<{ method: 'get' | 'post' | 'delete'; path: string }> = [
+            { method: 'get', path: '/api/integrations/instagram/status/r1' },
+            { method: 'delete', path: '/api/integrations/instagram/disconnect/r1' },
+            { method: 'post', path: '/api/integrations/instagram/refresh/r1' },
+            { method: 'post', path: '/api/integrations/instagram/validate/r1' },
+            { method: 'get', path: '/api/integrations/instagram/profile/r1' },
+        ];
+
+        const seedPendingSelection = async (restaurantId: string) => {
+            mockHandleOAuthCallback.mockReturnValue({
+                success: true,
+                accessToken: 'test-token',
+                tokenExpiresAt: new Date(),
+                accounts: [
+                    { id: 'acc1', username: 'user1', name: 'User One' },
+                    { id: 'acc2', username: 'user2', name: 'User Two' }
+                ]
+            });
+            mockValidateStateToken.mockReturnValue({ valid: true, restaurantId });
+            const seed = await request(app)
+                .post('/api/integrations/instagram/callback')
+                .send({ code: 'valid', state: 'valid' });
+            return seed.body.data.selectionId as string;
+        };
+
+        test.each(restaurantScopedRoutes)('$method $path returns 401 without a token', async ({ method, path }) => {
+            const response = await request(app)[method](path);
+
+            expect(response.status).toBe(401);
+            expect(mockCheckAndRefreshTokenIfNeeded).not.toHaveBeenCalled();
+            expect(mockValidateToken).not.toHaveBeenCalled();
+        });
+
+        test.each(restaurantScopedRoutes)("$method $path returns 403 for another restaurant's owner", async ({ method, path }) => {
+            const response = await request(app)[method](path).set('Authorization', otherOwnerAuth);
+
+            expect(response.status).toBe(403);
+            expect(response.body).toEqual({ success: false, error: 'Forbidden' });
+            expect(mockCheckAndRefreshTokenIfNeeded).not.toHaveBeenCalled();
+            expect(mockValidateToken).not.toHaveBeenCalled();
+        });
+
+        it('does not disconnect another restaurant when the caller is not its owner', async () => {
+            const col = realConnection.getRestaurantsCollection();
+            await col.updateOne({ _id: 'r1' } as any, { $set: { integrations: { instagram: true } } });
+
+            await request(app)
+                .delete('/api/integrations/instagram/disconnect/r1')
+                .set('Authorization', otherOwnerAuth);
+
+            const r = await col.findOne({ _id: 'r1' } as any);
+            expect(r?.integrations?.instagram).toBe(true);
+            expect(r?.instagramCredentials).toBeDefined();
+        });
+
+        it('allows an ADMIN of another restaurant to read status', async () => {
+            const foreignAdminAuth = `Bearer ${generateTokens('admin-1', mockUser.phone, 'r-admin-home', 'ADMIN').accessToken}`;
+
+            const response = await request(app)
+                .get('/api/integrations/instagram/status/r1')
+                .set('Authorization', foreignAdminAuth);
+
+            expect(response.status).toBe(200);
+        });
+
+        it('oauth-url returns 401 without a token', async () => {
+            const response = await request(app)
+                .get('/api/integrations/instagram/oauth-url')
+                .query({ restaurantId: 'r1' });
+
+            expect(response.status).toBe(401);
+            expect(mockGenerateOAuthUrl).not.toHaveBeenCalled();
+        });
+
+        it("oauth-url returns 403 for another restaurant's id", async () => {
+            mockIsInstagramConfigured.mockReturnValue(true);
+
+            const response = await request(app)
+                .get('/api/integrations/instagram/oauth-url')
+                .set('Authorization', otherOwnerAuth)
+                .query({ restaurantId: 'r1' });
+
+            expect(response.status).toBe(403);
+            expect(mockGenerateOAuthUrl).not.toHaveBeenCalled();
+        });
+
+        it('pending-accounts returns 401 without a token', async () => {
+            const selectionId = await seedPendingSelection('r1');
+
+            const response = await request(app)
+                .get(`/api/integrations/instagram/pending-accounts/${selectionId}`);
+
+            expect(response.status).toBe(401);
+        });
+
+        it("pending-accounts returns 403 for another restaurant's selection", async () => {
+            const selectionId = await seedPendingSelection('r1');
+
+            const response = await request(app)
+                .get(`/api/integrations/instagram/pending-accounts/${selectionId}`)
+                .set('Authorization', otherOwnerAuth);
+
+            expect(response.status).toBe(403);
+            expect(response.body.data).toBeUndefined();
+        });
+
+        it('select-account returns 401 without a token', async () => {
+            const selectionId = await seedPendingSelection('r1');
+
+            const response = await request(app)
+                .post('/api/integrations/instagram/select-account')
+                .send({ selectionId, accountId: 'acc1' });
+
+            expect(response.status).toBe(401);
+        });
+
+        it("select-account returns 403 for another restaurant's selection and saves nothing", async () => {
+            const selectionId = await seedPendingSelection('r1');
+            const col = realConnection.getRestaurantsCollection();
+            const before = await col.findOne({ _id: 'r1' } as any);
+
+            const response = await request(app)
+                .post('/api/integrations/instagram/select-account')
+                .set('Authorization', otherOwnerAuth)
+                .send({ selectionId, accountId: 'acc1' });
+
+            expect(response.status).toBe(403);
+            const after = await col.findOne({ _id: 'r1' } as any);
+            expect(after?.instagramCredentials).toEqual(before?.instagramCredentials);
+
+            // The selection is not consumed, so the real owner can still finish
+            const ownerResponse = await request(app)
+                .post('/api/integrations/instagram/select-account')
+                .set('Authorization', ownerAuth)
+                .send({ selectionId, accountId: 'acc1' });
+            expect(ownerResponse.status).toBe(200);
+        });
+
+        it('select-account returns 403 when the body names a restaurant the caller does not own', async () => {
+            // Popup flow: the pending session has no restaurantId, so the body's is used
+            const selectionId = await seedPendingSelection('');
+
+            const response = await request(app)
+                .post('/api/integrations/instagram/select-account')
+                .set('Authorization', otherOwnerAuth)
+                .send({ selectionId, accountId: 'acc1', restaurantId: 'r1' });
+
+            expect(response.status).toBe(403);
+        });
+
+        it('debug-token returns 401 without a token', async () => {
+            const response = await request(app).get('/api/integrations/instagram/debug-token/r1');
+            expect(response.status).toBe(401);
+        });
+
+        it('debug-token returns 403 for a non-ADMIN owner of the restaurant', async () => {
+            const response = await request(app)
+                .get('/api/integrations/instagram/debug-token/r1')
+                .set('Authorization', ownerAuth);
+            expect(response.status).toBe(403);
+        });
+
+        it('migrate-to-page-token returns 401 without a token', async () => {
+            const response = await request(app).post('/api/integrations/instagram/migrate-to-page-token/r1');
+            expect(response.status).toBe(401);
+        });
+
+        it('migrate-to-page-token returns 403 for a non-ADMIN owner of the restaurant', async () => {
+            const response = await request(app)
+                .post('/api/integrations/instagram/migrate-to-page-token/r1')
+                .set('Authorization', ownerAuth);
+            expect(response.status).toBe(403);
+            expect(mockAxiosGet).not.toHaveBeenCalled();
         });
     });
 
@@ -845,7 +1029,7 @@ describe('Integration Routes', () => {
             process.env.NODE_ENV = 'production';
 
             const response = await request(app)
-                .get('/api/integrations/instagram/debug-token/r1');
+                .get('/api/integrations/instagram/debug-token/r1').set('Authorization', adminAuth);
 
             expect(response.status).toBe(404);
 
@@ -860,7 +1044,7 @@ describe('Integration Routes', () => {
             await col.updateOne({ _id: 'r1' } as any, { $unset: { instagramCredentials: '' } });
 
             const response = await request(app)
-                .get('/api/integrations/instagram/debug-token/r1');
+                .get('/api/integrations/instagram/debug-token/r1').set('Authorization', adminAuth);
 
             expect(response.status).toBe(400);
             expect(response.body.success).toBe(false);
@@ -880,7 +1064,7 @@ describe('Integration Routes', () => {
             );
 
             const response = await request(app)
-                .get('/api/integrations/instagram/debug-token/r1');
+                .get('/api/integrations/instagram/debug-token/r1').set('Authorization', adminAuth);
 
             expect(response.status).toBe(500);
             expect(response.body.success).toBe(false);
@@ -930,7 +1114,7 @@ describe('Integration Routes', () => {
             });
 
             const response = await request(app)
-                .get('/api/integrations/instagram/debug-token/r1');
+                .get('/api/integrations/instagram/debug-token/r1').set('Authorization', adminAuth);
 
             expect(response.status).toBe(200);
             expect(response.body.success).toBe(true);
@@ -945,7 +1129,7 @@ describe('Integration Routes', () => {
             process.env.NODE_ENV = 'production';
 
             const response = await request(app)
-                .post('/api/integrations/instagram/migrate-to-page-token/r1');
+                .post('/api/integrations/instagram/migrate-to-page-token/r1').set('Authorization', adminAuth);
 
             expect(response.status).toBe(404);
 
@@ -960,7 +1144,7 @@ describe('Integration Routes', () => {
             await col.updateOne({ _id: 'r1' } as any, { $unset: { instagramCredentials: '' } });
 
             const response = await request(app)
-                .post('/api/integrations/instagram/migrate-to-page-token/r1');
+                .post('/api/integrations/instagram/migrate-to-page-token/r1').set('Authorization', adminAuth);
 
             expect(response.status).toBe(400);
             expect(response.body.success).toBe(false);
@@ -988,7 +1172,7 @@ describe('Integration Routes', () => {
             );
 
             const response = await request(app)
-                .post('/api/integrations/instagram/migrate-to-page-token/r1');
+                .post('/api/integrations/instagram/migrate-to-page-token/r1').set('Authorization', adminAuth);
 
             expect(response.status).toBe(500);
             expect(response.body.success).toBe(false);
@@ -1028,7 +1212,7 @@ describe('Integration Routes', () => {
             });
 
             const response = await request(app)
-                .post('/api/integrations/instagram/migrate-to-page-token/r1');
+                .post('/api/integrations/instagram/migrate-to-page-token/r1').set('Authorization', adminAuth);
 
             expect(response.status).toBe(400);
             expect(response.body.success).toBe(false);
@@ -1075,7 +1259,7 @@ describe('Integration Routes', () => {
             });
 
             const response = await request(app)
-                .post('/api/integrations/instagram/migrate-to-page-token/r1');
+                .post('/api/integrations/instagram/migrate-to-page-token/r1').set('Authorization', adminAuth);
 
             expect(response.status).toBe(400);
             expect(response.body.success).toBe(false);
@@ -1106,7 +1290,7 @@ describe('Integration Routes', () => {
             mockAxiosGet.mockRejectedValue(new Error('Network timeout'));
 
             const response = await request(app)
-                .post('/api/integrations/instagram/migrate-to-page-token/r1');
+                .post('/api/integrations/instagram/migrate-to-page-token/r1').set('Authorization', adminAuth);
 
             expect(response.status).toBe(500);
             expect(response.body.success).toBe(false);
@@ -1163,7 +1347,7 @@ describe('Integration Routes', () => {
             });
 
             const response = await request(app)
-                .post('/api/integrations/instagram/migrate-to-page-token/r1');
+                .post('/api/integrations/instagram/migrate-to-page-token/r1').set('Authorization', adminAuth);
 
             expect(response.status).toBe(200);
             expect(response.body.success).toBe(true);

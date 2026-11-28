@@ -17,6 +17,9 @@ const JWT_SECRET = process.env.JWT_SECRET || DEV_JWT_SECRET;
  */
 export function jwtSecretProblem(secret: string | undefined): string | null {
     if (!secret || secret === DEV_JWT_SECRET) return 'JWT_SECRET is unset or still the development default';
+    // scripts/provision-azure.sh seeds every Key Vault secret with a fixed
+    // placeholder that is long enough to pass the length check below.
+    if (/^PLACEHOLDER\b/i.test(secret.trim())) return 'JWT_SECRET is still the Key Vault placeholder';
     if (secret.length < MIN_PRODUCTION_SECRET_LENGTH) {
         return `JWT_SECRET is shorter than ${MIN_PRODUCTION_SECRET_LENGTH} characters`;
     }

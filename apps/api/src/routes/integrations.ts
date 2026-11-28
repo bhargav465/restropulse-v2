@@ -4,7 +4,7 @@
  * and Facebook callbacks (deauthorize, data deletion)
  */
 
-import express, { Request, Response } from 'express';
+import express, { Request, RequestHandler, Response } from 'express';
 import crypto from 'crypto';
 import {
     generateOAuthUrl,
@@ -22,10 +22,35 @@ import {
 import { getRestaurantsCollection, getOauthSessionsCollection, getDataDeletionAuditsCollection, toObjectId } from '@restropulse/db';
 import { createLogger } from '@restropulse/telemetry/server';
 import { handle } from '../middleware/async-handler.js';
+import { requireAuth } from '../middleware/auth.js';
+import { requireRole } from '../middleware/require-role.js';
 
 const log = createLogger('integrations');
 
 const router = express.Router();
+
+/**
+ * True when the authenticated caller may act on the given restaurant:
+ * it is their own restaurant, or they are a platform ADMIN.
+ * Must be used after requireAuth.
+ */
+function canAccessRestaurant(req: Request, restaurantId: string | undefined | null): boolean {
+    if (req.user?.role === 'ADMIN') return true;
+    return !!restaurantId && req.user?.restaurantId === restaurantId;
+}
+
+/**
+ * Ownership guard for routes scoped by a `:restaurantId` path param.
+ * Returns 403 unless the caller owns that restaurant or is an ADMIN.
+ * Must be used after requireAuth.
+ */
+const requireRestaurantAccess: RequestHandler = (req, res, next) => {
+    if (!canAccessRestaurant(req, req.params.restaurantId)) {
+        res.status(403).json({ success: false, error: 'Forbidden' });
+        return;
+    }
+    next();
+};
 
 function getInstagramAppSecret(): string {
     return process.env.INSTAGRAM_APP_SECRET || '';
@@ -78,7 +103,7 @@ function verifySignedRequest(signedRequest: string): { userId: string } | null {
  *   - restaurantId: required
  *   - onboarding: optional, set to 'true' for guided IG_API_ONBOARDING flow
  */
-router.get('/instagram/oauth-url', handle(async (req: Request, res: Response) => {
+router.get('/instagram/oauth-url', requireAuth, handle(async (req: Request, res: Response) => {
     try {
         const restaurantId = req.query.restaurantId as string;
         const useOnboarding = req.query.onboarding === 'true';
@@ -87,6 +112,15 @@ router.get('/instagram/oauth-url', handle(async (req: Request, res: Response) =>
             return res.status(400).json({
                 success: false,
                 error: 'Restaurant ID required'
+            });
+        }
+
+        // The OAuth state binds the resulting Instagram credentials to this
+        // restaurant, so only its owner (or an ADMIN) may start the flow.
+        if (!canAccessRestaurant(req, restaurantId)) {
+            return res.status(403).json({
+                success: false,
+                error: 'Forbidden'
             });
         }
 
@@ -304,7 +338,7 @@ router.post('/instagram/callback', handle(async (req: Request, res: Response) =>
  * GET /api/integrations/instagram/pending-accounts/:selectionId
  * Get pending account selections
  */
-router.get('/instagram/pending-accounts/:selectionId', handle(async (req: Request, res: Response) => {
+router.get('/instagram/pending-accounts/:selectionId', requireAuth, handle(async (req: Request, res: Response) => {
     const { selectionId } = req.params;
 
     const col = getOauthSessionsCollection();
@@ -314,6 +348,13 @@ router.get('/instagram/pending-accounts/:selectionId', handle(async (req: Reques
         return res.status(404).json({
             success: false,
             error: 'Selection expired or not found'
+        });
+    }
+
+    if (!canAccessRestaurant(req, pending.restaurantId)) {
+        return res.status(403).json({
+            success: false,
+            error: 'Forbidden'
         });
     }
 
@@ -335,7 +376,7 @@ router.get('/instagram/pending-accounts/:selectionId', handle(async (req: Reques
  * POST /api/integrations/instagram/select-account
  * Select account from multiple accounts
  */
-router.post('/instagram/select-account', handle(async (req: Request, res: Response) => {
+router.post('/instagram/select-account', requireAuth, handle(async (req: Request, res: Response) => {
     const { selectionId, accountId, restaurantId } = req.body;
 
     if (!selectionId || !accountId) {
@@ -362,6 +403,13 @@ router.post('/instagram/select-account', handle(async (req: Request, res: Respon
         return res.status(400).json({
             success: false,
             error: 'Restaurant ID required'
+        });
+    }
+
+    if (!canAccessRestaurant(req, targetRestaurantId)) {
+        return res.status(403).json({
+            success: false,
+            error: 'Forbidden'
         });
     }
 
@@ -427,7 +475,7 @@ router.post('/instagram/select-account', handle(async (req: Request, res: Respon
  * DELETE /api/integrations/instagram/disconnect/:restaurantId
  * Disconnect Instagram account
  */
-router.delete('/instagram/disconnect/:restaurantId', handle(async (req: Request, res: Response) => {
+router.delete('/instagram/disconnect/:restaurantId', requireAuth, requireRestaurantAccess, handle(async (req: Request, res: Response) => {
     const { restaurantId } = req.params;
 
     try {
@@ -469,7 +517,7 @@ router.delete('/instagram/disconnect/:restaurantId', handle(async (req: Request,
  * GET /api/integrations/instagram/status/:restaurantId
  * Get Instagram connection status (without sensitive token data)
  */
-router.get('/instagram/status/:restaurantId', handle(async (req: Request, res: Response) => {
+router.get('/instagram/status/:restaurantId', requireAuth, requireRestaurantAccess, handle(async (req: Request, res: Response) => {
     const { restaurantId } = req.params;
 
     try {
@@ -526,7 +574,7 @@ router.get('/instagram/status/:restaurantId', handle(async (req: Request, res: R
  * POST /api/integrations/instagram/refresh/:restaurantId
  * Manually trigger token refresh
  */
-router.post('/instagram/refresh/:restaurantId', handle(async (req: Request, res: Response) => {
+router.post('/instagram/refresh/:restaurantId', requireAuth, requireRestaurantAccess, handle(async (req: Request, res: Response) => {
     const { restaurantId } = req.params;
 
     try {
@@ -556,7 +604,7 @@ router.post('/instagram/refresh/:restaurantId', handle(async (req: Request, res:
  * POST /api/integrations/instagram/validate/:restaurantId
  * Validate Instagram connection is still working
  */
-router.post('/instagram/validate/:restaurantId', handle(async (req: Request, res: Response) => {
+router.post('/instagram/validate/:restaurantId', requireAuth, requireRestaurantAccess, handle(async (req: Request, res: Response) => {
     const { restaurantId } = req.params;
 
     try {
@@ -614,7 +662,7 @@ router.post('/instagram/validate/:restaurantId', handle(async (req: Request, res
  * GET /api/integrations/instagram/profile/:restaurantId
  * Get Instagram profile info for connected account
  */
-router.get('/instagram/profile/:restaurantId', handle(async (req: Request, res: Response) => {
+router.get('/instagram/profile/:restaurantId', requireAuth, requireRestaurantAccess, handle(async (req: Request, res: Response) => {
     const { restaurantId } = req.params;
 
     try {
@@ -852,9 +900,10 @@ router.get('/instagram/data-deletion-status', handle(async (req: Request, res: R
 
 /**
  * GET /api/integrations/instagram/debug-token/:restaurantId
- * Debug the stored token to check scopes and permissions (dev only)
+ * Debug the stored token to check scopes and permissions.
+ * ADMIN only, and disabled entirely when NODE_ENV=production.
  */
-router.get('/instagram/debug-token/:restaurantId', handle(async (req: Request, res: Response) => {
+router.get('/instagram/debug-token/:restaurantId', requireAuth, requireRole('ADMIN'), handle(async (req: Request, res: Response) => {
     if (process.env.NODE_ENV === 'production') {
         return res.status(404).json({ error: 'Not available' });
     }
@@ -934,9 +983,9 @@ router.get('/instagram/debug-token/:restaurantId', handle(async (req: Request, r
 /**
  * POST /api/integrations/instagram/migrate-to-page-token/:restaurantId
  * One-time migration: convert stored User Access Token to Page Access Token.
- * Dev only.
+ * ADMIN only, and disabled entirely when NODE_ENV=production.
  */
-router.post('/instagram/migrate-to-page-token/:restaurantId', handle(async (req: Request, res: Response) => {
+router.post('/instagram/migrate-to-page-token/:restaurantId', requireAuth, requireRole('ADMIN'), handle(async (req: Request, res: Response) => {
     if (process.env.NODE_ENV === 'production') {
         return res.status(404).json({ error: 'Not available' });
     }
