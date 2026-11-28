@@ -150,6 +150,32 @@ router.get('/instagram/oauth-url', requireAuth, handle(async (req: Request, res:
 }));
 
 /**
+ * Save a single connected Instagram account on the restaurant.
+ * Returns false when the restaurant does not exist.
+ */
+async function saveInstagramConnection(restaurantId: string, account: InstagramAccount, accessToken: string, tokenExpiresAt: Date): Promise<boolean> {
+    const credentials = prepareCredentialsForStorage(account, accessToken, tokenExpiresAt);
+    log.debug({ restaurantId }, 'Saving Instagram credentials');
+    const col = getRestaurantsCollection();
+    const updateResult = await col.updateOne(
+        { _id: toObjectId(restaurantId) as any },
+        {
+            $set: {
+                'integrations.instagram': true,
+                instagramCredentials: credentials,
+                updatedAt: new Date()
+            }
+        }
+    );
+    log.debug({ matchedCount: updateResult.matchedCount, modifiedCount: updateResult.modifiedCount }, 'Credentials update result');
+    if (updateResult.matchedCount === 0) {
+        log.error({ restaurantId }, 'Instagram credentials save failed: restaurant not found');
+        return false;
+    }
+    return true;
+}
+
+/**
  * GET /api/integrations/instagram/callback
  * OAuth callback handler - processes authorization code (redirect flow)
  */
@@ -196,29 +222,7 @@ router.get('/instagram/callback', handle(async (req: Request, res: Response) => 
 
         // Single account - auto-connect
         if (result.account && result.accessToken) {
-            const credentials = prepareCredentialsForStorage(
-                result.account,
-                result.accessToken,
-                result.tokenExpiresAt!
-            );
-
-            // Save to database
-            log.debug({ restaurantId }, 'Saving Instagram credentials');
-            const col = getRestaurantsCollection();
-            const updateResult = await col.updateOne(
-                { _id: toObjectId(restaurantId) as any },
-                {
-                    $set: {
-                        'integrations.instagram': true,
-                        instagramCredentials: credentials,
-                        updatedAt: new Date()
-                    }
-                }
-            );
-            log.debug({ matchedCount: updateResult.matchedCount, modifiedCount: updateResult.modifiedCount }, 'Credentials update result');
-            if (updateResult.matchedCount === 0) {
-                log.error({ restaurantId }, 'Instagram credentials save failed: restaurant not found');
-            }
+            await saveInstagramConnection(restaurantId, result.account, result.accessToken, result.tokenExpiresAt!);
 
             return res.redirect(`${frontendCallbackUrl}/auth/instagram/callback?success=true&username=${encodeURIComponent(result.account.username)}`);
         }
@@ -265,7 +269,19 @@ router.post('/instagram/callback', handle(async (req: Request, res: Response) =>
     }
 
     try {
-        const result = await handleOAuthCallback(code, state);
+        // The state token is single-use, so read the restaurant from it once
+        // and tell the callback handler not to validate it again.
+        const stateValidation = await validateStateToken(String(state));
+        if (!stateValidation.valid || !stateValidation.restaurantId) {
+            return res.status(400).json({
+                success: false,
+                error: 'INVALID_STATE',
+                message: 'Invalid or expired authorization request. Please try again.'
+            });
+        }
+        const restaurantId = stateValidation.restaurantId;
+
+        const result = await handleOAuthCallback(String(code), String(state), true);
 
         if (!result.success) {
             return res.status(400).json({
@@ -275,12 +291,20 @@ router.post('/instagram/callback', handle(async (req: Request, res: Response) =>
             });
         }
 
-        // Single account - return for auto-connect
-        if (result.account) {
+        // Single account - save it, then return it for the popup
+        if (result.account && result.accessToken) {
+            await saveInstagramConnection(restaurantId, result.account, result.accessToken, result.tokenExpiresAt!);
             return res.json({
                 success: true,
                 data: {
-                    account: result.account,
+                    // Public fields only: the account object also carries the page token.
+                    account: {
+                        id: result.account.id,
+                        username: result.account.username,
+                        name: result.account.name,
+                        profilePictureUrl: result.account.profilePictureUrl,
+                        pageName: result.account.pageName
+                    },
                     requiresSelection: false
                 }
             });
@@ -289,7 +313,6 @@ router.post('/instagram/callback', handle(async (req: Request, res: Response) =>
         // Multiple accounts - store and return selection ID
         if (result.accounts && result.accounts.length > 1) {
             const selectionId = crypto.randomBytes(16).toString('hex');
-            const stateData = await validateStateToken(state);
             const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
 
             const col = getOauthSessionsCollection();
@@ -299,7 +322,7 @@ router.post('/instagram/callback', handle(async (req: Request, res: Response) =>
                 accounts: result.accounts,
                 accessToken: result.accessToken!,
                 tokenExpiresAt: result.tokenExpiresAt!,
-                restaurantId: stateData.restaurantId || '',
+                restaurantId,
                 expiresAt
             });
 

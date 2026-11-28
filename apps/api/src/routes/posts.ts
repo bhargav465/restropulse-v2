@@ -332,13 +332,26 @@ router.post('/generate', requireAuth, enforcePlanLimits, handle(async (req: Requ
 router.put('/:id', requireAuth, handle(async (req: Request, res: Response<ApiResponse<Post>>) => {
     const { id } = req.params;
 
+    const existing = await findPostById(id);
+    if (!existing) {
+        return res.status(404).json({
+            success: false,
+            error: 'Post not found'
+        });
+    }
+    if (!canAccessPost(req, existing as any)) {
+        return res.status(403).json({
+            success: false,
+            error: 'Forbidden'
+        });
+    }
+
     // Block CHANGES_REQUESTED transitions past the approval deadline.
     // Approval transitions (APPROVED/SCHEDULED) remain allowed so the
     // content-engine's auto-advance can proceed without racing the UI.
     if (req.body?.status === 'CHANGES_REQUESTED') {
-        const existing = await findPostById(id);
         const postBufferHours = parseInt(process.env.POST_APPROVAL_BUFFER_MINS ?? '120', 10) / 60;
-        if (existing && isPostPastApprovalDeadline(existing, new Date(), postBufferHours)) {
+        if (isPostPastApprovalDeadline(existing, new Date(), postBufferHours)) {
             return res.status(409).json({
                 success: false,
                 error: 'Post is past the approval deadline'
@@ -346,7 +359,23 @@ router.put('/:id', requireAuth, handle(async (req: Request, res: Response<ApiRes
         }
     }
 
-    const post = await updatePost(id, req.body);
+    // A post's identity and owner never change through an edit.
+    const updates: Record<string, unknown> = { ...(req.body ?? {}) };
+    for (const key of ['id', '_id', 'restaurantId', 'createdAt']) delete updates[key];
+
+    let post: Post | null;
+    try {
+        post = await updatePost(id, updates as Partial<Post>);
+    } catch (err: any) {
+        // Unique index on (cycleId, scheduledFor, platform): the slot is taken.
+        if (err?.code === 11000) {
+            return res.status(409).json({
+                success: false,
+                error: 'Another post is already scheduled for this time on this platform. Pick a different time.'
+            });
+        }
+        throw err;
+    }
 
     if (post) {
         res.json({
@@ -651,6 +680,21 @@ router.post('/:id/publish', requireAuth, async (req: Request, res: Response<ApiR
 // Delete post
 router.delete('/:id', requireAuth, handle(async (req: Request, res: Response<ApiResponse>) => {
     const { id } = req.params;
+
+    const existing = await findPostById(id);
+    if (!existing) {
+        return res.status(404).json({
+            success: false,
+            error: 'Post not found'
+        });
+    }
+    if (!canAccessPost(req, existing as any)) {
+        return res.status(403).json({
+            success: false,
+            error: 'Forbidden'
+        });
+    }
+
     const deleted = await deletePost(id);
 
     if (deleted) {
