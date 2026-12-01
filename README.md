@@ -72,7 +72,7 @@ npm run dev --filter=@restropulse/web
 - Frontend: React 19, Vite 6, TypeScript, Tailwind CSS
 - Backend: Express 4, TypeScript, MongoDB (driver v6.12)
 - Auth: Firebase Phone Auth (OTP) + JWT
-- External: Meta Graph API v18.0 (Instagram/Facebook)
+- External: Meta Graph API v26.0 (Instagram/Facebook)
 - Monorepo: npm workspaces + Turborepo
 - CI: GitHub Actions
 
@@ -111,7 +111,7 @@ npm run dev --filter=@restropulse/web
     +-------+-------+          +-------------+---------------+
     v               v                        |
 +---------+   +----------------------+       |
-| MongoDB |<--| Meta Graph API v18.0 |       |
+| MongoDB |<--| Meta Graph API v26.0 |       |
 | Atlas   |<--| (Instagram + FB)     |-------+
 +---------+   +----------------------+
 ```
@@ -171,7 +171,7 @@ Private
 
 - [x] MongoDB Atlas database integration
 - [x] JWT authentication with session management
-- [x] Instagram OAuth with Facebook Login (Graph API v18.0)
+- [x] Instagram OAuth with Facebook Login (Graph API v26.0)
 - [x] Automated publishing to Instagram (IMAGE, REEL, CAROUSEL, STORY)
 - [x] Automated publishing to Facebook (photo, video, multi-photo)
 - [x] Publishing cron with rate limiting and retry logic

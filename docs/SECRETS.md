@@ -218,7 +218,7 @@ Useful when you want the JSON file gitignored under a known location.
 
 ## 3. Meta / Instagram — `INSTAGRAM_APP_ID` + `INSTAGRAM_APP_SECRET`
 
-**What:** Facebook App credentials used to OAuth into restaurants' Instagram Business accounts and publish posts via Meta Graph API v18.0. Required for `apps/api` (OAuth flow) and `apps/publisher` (token refresh).
+**What:** Facebook App credentials used to OAuth into restaurants' Instagram Business accounts and publish posts via Meta Graph API v26.0. Required for `apps/api` (OAuth flow) and `apps/publisher` (token refresh).
 
 **Steps:**
 1. Sign in to **https://developers.facebook.com/**.

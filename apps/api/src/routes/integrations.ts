@@ -951,7 +951,7 @@ router.get('/instagram/debug-token/:restaurantId', requireAuth, requireRole('ADM
 
         // Call Meta debug_token API
         const axios = (await import('axios')).default;
-        const debugRes = await axios.get(`https://graph.facebook.com/v18.0/debug_token`, {
+        const debugRes = await axios.get(`https://graph.facebook.com/v26.0/debug_token`, {
             params: {
                 input_token: token,
                 access_token: `${appId}|${appSecret}`
@@ -963,7 +963,7 @@ router.get('/instagram/debug-token/:restaurantId', requireAuth, requireRole('ADM
         // Also try /me to see who the token belongs to
         let meData = null;
         try {
-            const meRes = await axios.get(`https://graph.facebook.com/v18.0/me`, {
+            const meRes = await axios.get(`https://graph.facebook.com/v26.0/me`, {
                 params: { access_token: token, fields: 'id,name,email' }
             });
             meData = meRes.data;
@@ -1033,7 +1033,7 @@ router.post('/instagram/migrate-to-page-token/:restaurantId', requireAuth, requi
 
         // Use the user token to get page access tokens via /me/accounts
         const axios = (await import('axios')).default;
-        const pagesRes = await axios.get(`https://graph.facebook.com/v18.0/me/accounts`, {
+        const pagesRes = await axios.get(`https://graph.facebook.com/v26.0/me/accounts`, {
             params: {
                 access_token: userToken,
                 fields: 'id,name,access_token'
@@ -1049,7 +1049,7 @@ router.post('/instagram/migrate-to-page-token/:restaurantId', requireAuth, requi
         if (!matchingPage) {
             log.info({ pageId: storedPageId }, 'Page not in /me/accounts, trying direct fetch');
             try {
-                const directRes = await axios.get(`https://graph.facebook.com/v18.0/${storedPageId}`, {
+                const directRes = await axios.get(`https://graph.facebook.com/v26.0/${storedPageId}`, {
                     params: {
                         access_token: userToken,
                         fields: 'id,name,access_token'
@@ -1075,7 +1075,7 @@ router.post('/instagram/migrate-to-page-token/:restaurantId', requireAuth, requi
         const pageToken = page.access_token;
 
         // Verify the page token works by debugging it
-        const debugRes = await axios.get(`https://graph.facebook.com/v18.0/debug_token`, {
+        const debugRes = await axios.get(`https://graph.facebook.com/v26.0/debug_token`, {
             params: {
                 input_token: pageToken,
                 access_token: `${process.env.INSTAGRAM_APP_ID}|${process.env.INSTAGRAM_APP_SECRET}`

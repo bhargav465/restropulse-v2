@@ -42,7 +42,7 @@ restropulse/
                                      v     |       v
                               +------+-----+--+ +--+-------------+
                               |   MongoDB     | | Meta Graph API |
-                              |   Atlas       | | v18.0          |
+                              |   Atlas       | | v26.0          |
                               |   restropulse | | (Instagram/FB) |
                               +---+-----+-----+ +----------------+
                                   |     |

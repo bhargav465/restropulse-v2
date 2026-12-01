@@ -8,7 +8,7 @@ This backend provides RESTful APIs and background services for:
 - User authentication and session management
 - Restaurant data management
 - Content studio (posts, strategies, approval workflow)
-- Instagram/Facebook OAuth integration (Meta Graph API v18.0)
+- Instagram/Facebook OAuth integration (Meta Graph API v26.0)
 - Automated social media publishing (cron-based)
 - Token encryption, refresh, and lifecycle management
 - Meta Platform compliance (deauthorize callback, data deletion)
@@ -19,7 +19,7 @@ This backend provides RESTful APIs and background services for:
 - **Framework**: Express.js
 - **Language**: TypeScript (ESM)
 - **Database**: MongoDB Atlas
-- **APIs**: Meta Graph API v18.0 (Instagram + Facebook)
+- **APIs**: Meta Graph API v26.0 (Instagram + Facebook)
 - **Auth**: JWT + Firebase Admin SDK
 - **Security**: AES-256-GCM token encryption
 - **Testing**: Vitest (ESM), 349 tests, 87.66% coverage

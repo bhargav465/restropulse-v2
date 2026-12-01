@@ -31,7 +31,7 @@ import { createLogger } from '@restropulse/telemetry/server';
 const log = createLogger('publishing-service');
 
 // API Configuration
-const META_GRAPH_API = 'https://graph.facebook.com/v18.0';
+const META_GRAPH_API = 'https://graph.facebook.com/v26.0';
 const API_TIMEOUT_MS = 60000; // 60 seconds for media uploads
 const VIDEO_POLL_INTERVAL_MS = 5000; // 5 seconds between status checks
 const VIDEO_POLL_MAX_ATTEMPTS = 60; // 5 minutes max wait for video processing

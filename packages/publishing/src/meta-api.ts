@@ -20,8 +20,8 @@ function getInstagramConfig(): { appId: string; appSecret: string; redirectUri: 
 }
 
 // API Endpoints
-const META_OAUTH_URL = 'https://www.facebook.com/v18.0/dialog/oauth';
-const META_GRAPH_API = 'https://graph.facebook.com/v18.0';
+const META_OAUTH_URL = 'https://www.facebook.com/v26.0/dialog/oauth';
+const META_GRAPH_API = 'https://graph.facebook.com/v26.0';
 
 // Request timeout (30 seconds)
 const API_TIMEOUT_MS = 30000;
@@ -38,6 +38,7 @@ const OAUTH_SCOPES = [
     'instagram_content_publish',
     'pages_show_list',
     'pages_read_user_content',
+    'pages_read_engagement', // Meta requires it alongside pages_manage_posts for Page publishing
     'pages_manage_posts',  // Required for uploading photos to Facebook Page (CDN upload)
     'public_profile'
 ].join(',');

@@ -54,7 +54,7 @@ describe('Instagram API Service', () => {
         it('should generate valid URL and state', async () => {
             const { url, state } = await instagramService.generateOAuthUrl('res-123');
 
-            expect(url).toContain('https://www.facebook.com/v18.0/dialog/oauth');
+            expect(url).toContain('https://www.facebook.com/v26.0/dialog/oauth');
             expect(url).toContain('client_id=test-app-id');
             expect(url).toMatch(/redirect_uri=http%3A%2F%2Flocalhost%2Fcallback/);
             // Verify state is a valid string (non-empty)
