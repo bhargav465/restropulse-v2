@@ -27,7 +27,7 @@ Rules:
 | Content Engine   | --     | N/A      | Standalone poll worker   |
 | MongoDB Atlas    | 27017  | TCP      | Cloud-hosted database    |
 | Firebase Auth    | --     | HTTPS    | Google Identity Platform |
-| Meta Graph API   | --     | HTTPS    | v18.0 Instagram/Facebook |
+| Meta Graph API   | --     | HTTPS    | v26.0 Instagram/Facebook |
 
 ## Environment Variables
 
@@ -216,10 +216,10 @@ When `CURRENT_AFFAIRS_V2_ENABLED=true`:
 - **Client SDK**: Used by frontend for OTP flow
 - **Fallback**: In-memory OTP for development when Firebase is not configured
 
-### Meta Graph API v18.0
+### Meta Graph API v26.0
 
-- **Base URL**: https://graph.facebook.com/v18.0
-- **OAuth URL**: https://www.facebook.com/v18.0/dialog/oauth
+- **Base URL**: https://graph.facebook.com/v26.0
+- **OAuth URL**: https://www.facebook.com/v26.0/dialog/oauth
 - **Scopes**: instagram_basic, instagram_content_publish, pages_show_list, pages_read_user_content, pages_manage_posts, public_profile
 - **Token Lifetime**: 60 days (long-lived)
 - **Refresh Window**: 15 days before expiry (cron), 7 days (on-demand)

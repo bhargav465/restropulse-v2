@@ -535,7 +535,7 @@ describe('Publishing Service', () => {
 
             expect(result.success).toBe(true);
             expect(result.externalPostId).toBe('fb-vid-123');
-            expect(mockPost.mock.calls[0][0]).toBe('https://graph.facebook.com/v18.0/page-456/videos');
+            expect(mockPost.mock.calls[0][0]).toBe('https://graph.facebook.com/v26.0/page-456/videos');
         });
 
         it('should publish reel to Facebook page', async () => {

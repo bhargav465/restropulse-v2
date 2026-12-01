@@ -121,7 +121,7 @@ This section allows users to provide raw data to the AI engine.
     *   View Restaurant Name, Cuisine, and Location.
     *   **Edit Profile:** Modal to update restaurant details.
 *   **Integrations:**
-    *   **Instagram:** Full OAuth flow via Facebook Login (Meta Graph API v18.0).
+    *   **Instagram:** Full OAuth flow via Facebook Login (Meta Graph API v26.0).
         *   **Setup Guide Modal:** Two connection options - standard OAuth or guided onboarding.
         *   **Account Picker:** Multi-account selection when multiple Instagram Professional accounts are found.
         *   **Error Handling:** Specific error modals for each failure type (NO_PAGES_FOUND, NO_IG_ACCOUNT_FOUND, PERMISSIONS_MISSING, etc.) with help links.
@@ -154,7 +154,7 @@ This section allows users to provide raw data to the AI engine.
 ## Completed Backend Features
 *   **Node.js & Express:** Full REST API with TypeScript (ESM)
 *   **MongoDB Atlas:** Database for Users, Restaurants, Posts, Strategy Cycles, Sessions
-*   **Meta Graph API v18.0:** Instagram + Facebook OAuth and publishing
+*   **Meta Graph API v26.0:** Instagram + Facebook OAuth and publishing
 *   **Publishing Cron:** Automated scheduled post publishing every 5 minutes
 *   **Token Management:** AES-256-GCM encryption + daily refresh cron
 *   **650+ Tests:** Vitest (backend + frontend) with 85%+ coverage

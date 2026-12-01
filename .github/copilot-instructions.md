@@ -113,7 +113,7 @@ packages/
 
 ## External APIs
 
-- Meta Graph API v18.0 for Instagram/Facebook
+- Meta Graph API v26.0 for Instagram/Facebook
 - OAuth scopes: instagram_basic, instagram_content_publish, pages_show_list, pages_read_user_content, pages_manage_posts, public_profile
 - Tokens encrypted with AES-256-CBC before storage
 - Google Maps Places API (optional) for onboarding address autocomplete (`@react-google-maps/api`)

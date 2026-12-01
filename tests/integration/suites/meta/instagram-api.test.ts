@@ -19,7 +19,7 @@ describe.skipIf(secrets === null)('Instagram Graph API (read-only)', () => {
   });
 
   it('fetches the connected account profile', async () => {
-    const url = `https://graph.facebook.com/v18.0/me?fields=id,name&access_token=${secrets.INSTAGRAM_TEST_ACCESS_TOKEN}`;
+    const url = `https://graph.facebook.com/v26.0/me?fields=id,name&access_token=${secrets.INSTAGRAM_TEST_ACCESS_TOKEN}`;
     const res = await fetch(url);
     expect(res.ok).toBe(true);
     const json = await res.json() as any;
