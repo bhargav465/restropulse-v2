@@ -124,7 +124,10 @@ async function runForcedTool<T>(
                         ? 'AI service authentication failed — check ANTHROPIC_API_KEY.'
                         : status === 429
                           ? 'AI service is rate-limited right now — please try again in a moment.'
-                          : 'AI analysis failed while generating the report — please try again.';
+                          : /credit balance/i.test(err.message)
+                            ? 'AI service is out of credits — the account owner needs to top up the Anthropic balance.'
+                            : 'AI analysis failed while generating the report — please try again.';
+                console.error(`[intelligence] Anthropic API error ${status}: ${err.message}`);
                 // Auth/rate errors are not worth retrying; surface immediately.
                 throw new StageError(message, 502, 'ANALYZING');
             }
