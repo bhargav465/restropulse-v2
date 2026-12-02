@@ -4,7 +4,6 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 
-vi.mock('@restropulse/db', () => ({ getDB: vi.fn() }));
 vi.mock('../../src/services/intelligence/places.js', () => ({
     getBaseRestaurantDetails: vi.fn(),
     getNearbyRestaurants: vi.fn(),
