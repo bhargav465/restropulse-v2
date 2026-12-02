@@ -224,7 +224,8 @@ export async function runGraderScan(name: string, city: string, placeId?: string
         pillars,
         rank,
         totalNearby: rows.length,
-        areaAvgRating: Math.round(areaAvgRating * 10) / 10,
+        // Two decimals, so the page can tell 4.1 vs 4.11 apart ("just under") instead of calling it equal.
+        areaAvgRating: Math.round(areaAvgRating * 100) / 100,
         reviewPercentile,
         closestRival: closest
             ? { name: closest.name, distanceKm: closest.distanceKm, rating: closest.rating }

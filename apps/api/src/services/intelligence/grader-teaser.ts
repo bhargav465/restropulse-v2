@@ -32,7 +32,8 @@ export function toLockedTeaser(result: GraderResult): GraderResult {
         leaderboard: result.leaderboard.map((row) =>
             row.isYou || row.position < yourPosition ? row : { ...row, name: LOCKED_MASK, beatsYou: [] },
         ),
-        searches: result.searches.map((s, i) => (i === 0 ? s : { ...s, topResult: LOCKED_MASK })),
+        // A search you top shows your own name, so there is nothing to withhold.
+        searches: result.searches.map((s, i) => (i === 0 || s.yourPosition === 1 ? s : { ...s, topResult: LOCKED_MASK })),
         pillars: result.pillars.map((p) => ({ ...p, checks: [] })),
         likelyNew: [],
         unlocked: false,

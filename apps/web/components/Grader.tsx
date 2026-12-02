@@ -628,12 +628,12 @@ const Grader: React.FC = () => {
                                     <div className="rounded-xl bg-canvas p-3 sm:p-4">
                                         <p className="text-lg sm:text-xl md:text-2xl font-bold text-ink tabular-nums">★ {result.rating.toFixed(1)}</p>
                                         <p className="text-[10px] sm:text-xs text-muted mt-1">
-                                            Area average is ★ {result.areaAvgRating.toFixed(1)} — you're {result.rating >= result.areaAvgRating ? 'at or above it' : 'below it'}
+                                            Area average is ★ {result.areaAvgRating.toFixed(1)} — you're {result.rating >= result.areaAvgRating ? 'at or above it' : result.rating.toFixed(1) === result.areaAvgRating.toFixed(1) ? 'just under it' : 'below it'}
                                         </p>
                                     </div>
                                     <div className="rounded-xl bg-canvas p-3 sm:p-4">
                                         <p className="text-lg sm:text-xl md:text-2xl font-bold text-ink tabular-nums">{result.reviews.toLocaleString('en-IN')}</p>
-                                        <p className="text-[10px] sm:text-xs text-muted mt-1">Reviews — more than {result.reviewPercentile}% of nearby rivals</p>
+                                        <p className="text-[10px] sm:text-xs text-muted mt-1">{result.reviewPercentile >= 100 ? 'Reviews — the most of any restaurant nearby' : `Reviews — more than ${result.reviewPercentile}% of nearby rivals`}</p>
                                     </div>
                                     <div className="rounded-xl bg-canvas p-3 sm:p-4">
                                         <p className="text-lg sm:text-xl md:text-2xl font-bold text-ink tabular-nums">#{result.rank} of {result.totalNearby}</p>
