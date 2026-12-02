@@ -732,7 +732,7 @@ const Grader: React.FC = () => {
                                 </div>
                                 <div className="space-y-2.5">
                                     {result.searches.map((s, i) => (
-                                        <Blurrable key={s.query} locked={!result.unlocked && i > 0}>
+                                        <Blurrable key={s.query} locked={!result.unlocked && i > 0 && s.yourPosition !== 1}>
                                             <div className="flex items-center justify-between gap-3 text-sm">
                                                 <span className="text-ink">{s.query}</span>
                                                 <span className="text-muted whitespace-nowrap">
