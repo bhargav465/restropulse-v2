@@ -39,6 +39,47 @@ export interface GraderSearchRow {
     yourPosition: number | null; // null = outside top 10
 }
 
+/**
+ * How the lost-sales figure is worked out, so the page can show its math.
+ * Same assumptions as the in-app revenue card (RevenueCard.tsx): guests a
+ * month guessed as 2 per Google review (clamped 400-8,000), 9% of them
+ * assumed to pick a better-listed rival, ₹400 average bill. An estimate,
+ * never a measured number.
+ */
+export interface GraderLossEstimate {
+    guestsPerMonth: number;
+    /** True when the review-based guess hit the 8,000 ceiling. */
+    guestsCapped: boolean;
+    sharePct: number;
+    avgSpendInr: number;
+    monthlyInr: number;
+}
+
+/**
+ * Checks the scan cannot actually measure (Google doesn't expose photo
+ * dates). They stay in the pillar math so the score matches the dashboard,
+ * but they are never listed to the owner as a problem we "found".
+ */
+const UNMEASURED_CHECKS = new Set(['photos-fresh']);
+
+export const LOSS_GUESTS_MIN = 400;
+export const LOSS_GUESTS_MAX = 8000;
+export const LOSS_SHARE = 0.09;
+export const LOSS_AVG_SPEND_INR = 400;
+
+export function estimateMonthlyLoss(reviews: number, problemCount: number): GraderLossEstimate {
+    const raw = Math.round(reviews * 2);
+    const guestsPerMonth = Math.max(LOSS_GUESTS_MIN, Math.min(LOSS_GUESTS_MAX, raw));
+    const monthlyInr = problemCount > 0 ? Math.round(guestsPerMonth * LOSS_SHARE * LOSS_AVG_SPEND_INR) : 0;
+    return {
+        guestsPerMonth,
+        guestsCapped: raw > LOSS_GUESTS_MAX,
+        sharePct: Math.round(LOSS_SHARE * 100),
+        avgSpendInr: LOSS_AVG_SPEND_INR,
+        monthlyInr,
+    };
+}
+
 export interface GraderResult {
     scanId: string;
     name: string;
@@ -54,6 +95,8 @@ export interface GraderResult {
     /** Listing coordinates for the map fallback when the key returns no photos. */
     location: { lat: number; lng: number } | null;
     problems: GraderProblem[];
+    /** Total problems found, so a locked teaser that lists only a few can still say how many. */
+    problemCount: number;
     /** Full pillar scorecard — same math as the product dashboard. */
     pillars: PillarScore[];
     rank: number;
@@ -69,6 +112,8 @@ export interface GraderResult {
     searches: GraderSearchRow[];
     /** ₹/month the problems could be costing (same conservative model as the app). */
     estMonthlyLossInr: number;
+    /** The workings behind estMonthlyLossInr. */
+    lossEstimate: GraderLossEstimate;
     unlocked: boolean;
 }
 
@@ -137,7 +182,7 @@ export async function runGraderScan(name: string, city: string, placeId?: string
     const score = restroScore(pillars);
 
     const problems: GraderProblem[] = pillars.flatMap((p) =>
-        p.checks.filter((c) => !c.pass).map((c) => ({ label: c.label, note: c.note, pillar: p.key, grade: p.grade })),
+        p.checks.filter((c) => !c.pass && !UNMEASURED_CHECKS.has(c.id)).map((c) => ({ label: c.label, note: c.note, pillar: p.key, grade: p.grade })),
     );
 
     // Search table — the same simulation idea as the product, honest label on the UI.
@@ -156,8 +201,11 @@ export async function runGraderScan(name: string, city: string, placeId?: string
     ];
 
     // Conservative loss model — identical assumptions to the in-app revenue card.
-    const guests = Math.max(400, Math.min(8000, base.totalRatings * 2));
-    const estMonthlyLossInr = problems.length > 0 ? Math.round(guests * 0.09 * 400) : 0;
+    const lossEstimate = estimateMonthlyLoss(base.totalRatings, problems.length);
+
+    // Board: the top 8 nearby, plus the scanned restaurant's own row when it
+    // ranks lower, so an owner always sees who is ahead of them and where they sit.
+    const boardRows = rank > 8 ? [...rows.slice(0, 8), rows[rank - 1]] : rows.slice(0, 8);
 
     const result: GraderResult = {
         scanId: randomUUID(),
@@ -172,6 +220,7 @@ export async function runGraderScan(name: string, city: string, placeId?: string
         photoName: base.photoName,
         location: base.location.lat === 0 && base.location.lng === 0 ? null : base.location,
         problems,
+        problemCount: problems.length,
         pillars,
         rank,
         totalNearby: rows.length,
@@ -186,16 +235,17 @@ export async function runGraderScan(name: string, city: string, placeId?: string
             .slice(0, 5)
             .map((c) => ({ name: c.name, reviews: c.totalRatings, rating: c.rating, distanceKm: c.distanceKm })),
         rankedBelow: Math.max(0, rank - 1),
-        leaderboard: rows.slice(0, 8).map((r, i) => {
+        leaderboard: boardRows.map((r) => {
             const beatsYou: string[] = [];
             if (!r.isYou) {
                 if (r.rating >= base.rating + 0.1) beatsYou.push(`Higher rating (${r.rating.toFixed(1)} vs ${base.rating.toFixed(1)})`);
                 if (r.reviews > base.totalRatings) beatsYou.push(`More reviews (${r.reviews.toLocaleString('en-IN')} vs ${base.totalRatings.toLocaleString('en-IN')})`);
             }
-            return { name: r.name, rating: r.rating, reviews: r.reviews, position: i + 1, isYou: r.isYou, beatsYou };
+            return { name: r.name, rating: r.rating, reviews: r.reviews, position: rows.indexOf(r) + 1, isYou: r.isYou, beatsYou };
         }),
         searches,
-        estMonthlyLossInr,
+        estMonthlyLossInr: lossEstimate.monthlyInr,
+        lossEstimate,
         unlocked: false,
     };
 
@@ -212,7 +262,10 @@ export async function unlockGraderScan(
         .split(',')
         .map((c) => c.trim().toUpperCase())
         .filter(Boolean);
-    if (!codes.includes(promoCode.trim().toUpperCase())) {
+    // The code is optional: an owner off the street unlocks with a phone or
+    // email alone. A code that is given still has to be a real one.
+    const code = promoCode.trim().toUpperCase();
+    if (code && !codes.includes(code)) {
         return { ok: false, error: 'That promo code is not valid. Ask your RestroPulse contact for one.' };
     }
     const doc = await getGraderScans().findOne({ _id: scanId as never });
@@ -223,7 +276,7 @@ export async function unlockGraderScan(
         scanId,
         restaurantName: (doc as { name?: string }).name,
         city: (doc as { city?: string }).city,
-        promoCode: promoCode.trim().toUpperCase(),
+        ...(code ? { promoCode: code } : {}),
         ...(contact.phone ? { phone: contact.phone } : {}),
         ...(contact.email ? { email: contact.email.toLowerCase() } : {}),
         ...(contact.name ? { contactName: contact.name } : {}),

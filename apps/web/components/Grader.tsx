@@ -6,8 +6,9 @@ import { track } from './intelligence/sections/track';
 /**
  * Public restaurant grader — the lead-generation page (?view=grader).
  * No login. Flow: name + city → staged scan animation → score + teaser report
- * with the competition sections blurred → unlock with a promo code, which is
- * where the lead (phone, name) is captured.
+ * (score, estimated lost sales with its math, the rivals ranked above you) →
+ * unlock the rest with a phone or email, which is where the lead is captured.
+ * A promo code is optional.
  *
  * The scan is Places-only server-side (no Claude) so an anonymous visit costs
  * paise, not rupees; the full Intelligence product is the upsell.
@@ -25,13 +26,18 @@ interface GraderResult {
     photoName?: string | null;
     location?: { lat: number; lng: number } | null;
     problems: GraderProblem[];
+    problemCount?: number;
     pillars: GraderPillar[];
     rank: number; totalNearby: number; areaAvgRating: number; reviewPercentile: number;
     closestRival: { name: string; distanceKm: number; rating: number } | null;
     likelyNew: Array<{ name: string; reviews: number; rating: number; distanceKm: number }>;
     rankedBelow: number; leaderboard: GraderRankRow[];
     searches: GraderSearchRow[]; estMonthlyLossInr: number; unlocked: boolean;
+    lossEstimate?: { guestsPerMonth: number; guestsCapped: boolean; sharePct: number; avgSpendInr: number; monthlyInr: number };
 }
+
+/** "Next door" reads better than "0.0 km" for a rival in the same building. */
+const formatKm = (km: number) => (km < 0.1 ? 'Next door' : `${km.toFixed(1)} km`);
 
 const STAGES = [
     'Finding your restaurant on Google',
@@ -462,6 +468,9 @@ const Grader: React.FC = () => {
         setUnlockOpen(false);
     };
 
+    const problemCount = result ? (result.problemCount ?? result.problems.length) : 0;
+    const shownProblems = result?.problems.length ?? 0;
+
     return (
         <div className="min-h-screen bg-canvas" data-theme="orchid-admin">
             <header className="px-4 py-3 sm:px-6 sm:py-4 flex items-center justify-between border-b border-line bg-surface gap-3">
@@ -582,10 +591,23 @@ const Grader: React.FC = () => {
                             {/* Loss headline */}
                             <div className="bg-surface rounded-2xl border border-line p-4 sm:p-6">
                                 <h2 className="text-base sm:text-lg md:text-xl font-bold text-ink leading-snug">
-                                    {result.problems.length > 0
-                                        ? <>You could be missing <span className="text-danger">~{inr(result.estMonthlyLossInr)}/month</span> — we found {result.problems.length}{result.unlocked ? '' : '+'} problems</>
+                                    {problemCount > 0
+                                        ? <>You could be missing <span className="text-danger">~{inr(result.estMonthlyLossInr)}/month</span> — we found {problemCount} problem{problemCount === 1 ? '' : 's'}</>
                                         : 'Your online presence looks strong'}
                                 </h2>
+                                {problemCount > 0 && result.lossEstimate && result.estMonthlyLossInr > 0 && (
+                                    <div className="mt-3 rounded-xl bg-canvas px-3 py-2.5 text-xs text-muted" data-testid="grader-loss-math">
+                                        <p>
+                                            <span className="font-semibold text-ink">This is an estimate.</span>{' '}
+                                            How we worked it out: about {result.lossEstimate.guestsPerMonth.toLocaleString('en-IN')} guests a month
+                                            {' '}(our guess: 2 for every Google review{result.lossEstimate.guestsCapped ? ', capped at 8,000' : ''})
+                                            {' '}× {result.lossEstimate.sharePct}% who may pick a better-listed rival
+                                            {' '}× {inr(result.lossEstimate.avgSpendInr)} average bill
+                                            {' '}= {inr(result.lossEstimate.monthlyInr)} a month.
+                                        </p>
+                                        <p className="mt-1">Your real guest count and bill size will change this. You can put them in after you sign up.</p>
+                                    </div>
+                                )}
                                 <ul className="mt-4 space-y-2">
                                     {result.problems.map((p, i) => (
                                         <li key={i} className="flex items-start gap-2.5 text-sm text-ink">
@@ -594,7 +616,9 @@ const Grader: React.FC = () => {
                                         </li>
                                     ))}
                                 </ul>
-                                {!result.unlocked && <p className="text-xs text-muted mt-3">Unlock to see every problem and how to fix each one.</p>}
+                                {!result.unlocked && problemCount > shownProblems && (
+                                    <p className="text-xs text-muted mt-3">{problemCount - shownProblems} more problem{problemCount - shownProblems === 1 ? '' : 's'} in the full report, with how to fix each one.</p>
+                                )}
                             </div>
 
                             {/* By the numbers — same tiles idea as the RestroPulse dashboard */}
@@ -618,7 +642,7 @@ const Grader: React.FC = () => {
                                     <div className="rounded-xl bg-canvas p-3 sm:p-4">
                                         {result.closestRival ? (
                                             <>
-                                                <p className="text-lg sm:text-xl md:text-2xl font-bold text-ink tabular-nums">{result.closestRival.distanceKm.toFixed(1)} km</p>
+                                                <p className="text-lg sm:text-xl md:text-2xl font-bold text-ink tabular-nums">{formatKm(result.closestRival.distanceKm)}</p>
                                                 <p className="text-[10px] sm:text-xs text-muted mt-1">To {result.closestRival.name} (★ {result.closestRival.rating.toFixed(1)}) — your closest rival</p>
                                             </>
                                         ) : (
@@ -664,28 +688,40 @@ const Grader: React.FC = () => {
                                 {!result.unlocked && <p className="text-xs text-muted mt-4">Unlock to see every check behind each grade — and exactly what to fix first.</p>}
                             </div>
 
-                            {/* Competition — blurred until unlock */}
+                            {/* Competition — rivals ranked above you are free; the rest unlocks */}
                             <div className="bg-surface rounded-2xl border border-line p-6">
-                                <h3 className="text-base font-semibold text-ink mb-3">You're ranking below {result.rankedBelow} competitor{result.rankedBelow === 1 ? '' : 's'}</h3>
-                                <Blurrable locked={!result.unlocked}>
-                                    <div data-testid="grader-leaderboard">
-                                        {result.leaderboard.map((r) => (
-                                            <div key={r.position} className={`py-2.5 border-b border-line last:border-b-0 ${r.isYou ? 'font-semibold text-primary-strong' : 'text-ink'}`}>
-                                                <div className="flex items-center justify-between gap-3">
-                                                    <span className="text-sm truncate">{r.position}. {r.name}{r.isYou ? ' (you)' : ''}</span>
-                                                    <span className="text-sm tabular-nums text-muted">★ {r.rating.toFixed(1)} · {r.reviews.toLocaleString('en-IN')}</span>
-                                                </div>
-                                                {(r.beatsYou ?? []).length > 0 && (
-                                                    <div className="mt-1.5 flex flex-wrap gap-1.5">
-                                                        {(r.beatsYou ?? []).map((b) => (
-                                                            <span key={b} className="text-[11px] font-normal px-2 py-0.5 rounded-full bg-canvas border border-line text-muted">{b}</span>
-                                                        ))}
+                                <h3 className="text-base font-semibold text-ink mb-1">
+                                    {result.rankedBelow > 0
+                                        ? `${result.rankedBelow} restaurant${result.rankedBelow === 1 ? ' is' : 's are'} ranking above you nearby`
+                                        : "You're the top-ranked restaurant nearby"}
+                                </h3>
+                                <p className="text-xs text-muted mb-3">Ranked by Google rating and number of reviews, within 5 km.</p>
+                                <div data-testid="grader-leaderboard">
+                                    {result.leaderboard.map((r, i) => {
+                                        const prev = result.leaderboard[i - 1];
+                                        const gap = prev && r.position > prev.position + 1;
+                                        return (
+                                            <React.Fragment key={r.position}>
+                                                {gap && <div className="py-1 text-center text-xs text-muted" aria-hidden="true">⋯</div>}
+                                                <Blurrable locked={!result.unlocked && !r.isYou && r.name === '••••••'}>
+                                                    <div className={`py-2.5 ${i < result.leaderboard.length - 1 ? 'border-b border-line' : ''} ${r.isYou ? 'font-semibold text-primary-strong' : 'text-ink'}`}>
+                                                        <div className="flex items-center justify-between gap-3">
+                                                            <span className="text-sm truncate">{r.position}. {r.name}{r.isYou ? ' (you)' : ''}</span>
+                                                            <span className="text-sm tabular-nums text-muted whitespace-nowrap">★ {r.rating.toFixed(1)} · {r.reviews.toLocaleString('en-IN')}</span>
+                                                        </div>
+                                                        {(r.beatsYou ?? []).length > 0 && (
+                                                            <div className="mt-1.5 flex flex-wrap gap-1.5">
+                                                                {(r.beatsYou ?? []).map((b) => (
+                                                                    <span key={b} className="text-[11px] font-normal px-2 py-0.5 rounded-full bg-canvas border border-line text-muted">{b}</span>
+                                                                ))}
+                                                            </div>
+                                                        )}
                                                     </div>
-                                                )}
-                                            </div>
-                                        ))}
-                                    </div>
-                                </Blurrable>
+                                                </Blurrable>
+                                            </React.Fragment>
+                                        );
+                                    })}
+                                </div>
                             </div>
 
                             {/* Searches — first row visible, rest blurred */}
@@ -756,11 +792,11 @@ const Grader: React.FC = () => {
                 <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50" role="dialog" aria-modal="true" aria-label="Unlock your free report">
                     <div className="bg-surface rounded-2xl border border-line p-4 sm:p-6 w-full max-w-md max-h-[90vh] overflow-y-auto">
                         <h3 className="text-base sm:text-lg font-bold text-ink">Unlock your free report</h3>
-                        <p className="text-xs sm:text-sm text-muted mt-1">See every problem, the full competitor ranking, and all searches.</p>
+                        <p className="text-xs sm:text-sm text-muted mt-1">See every problem and how to fix it, the full ranking, all searches and new restaurants near you.</p>
                         <div className="mt-4 grid gap-3">
                             <label className="text-xs font-semibold text-muted">
-                                Promo code
-                                <input value={promo} onChange={(e) => setPromo(e.target.value)} placeholder="From your RestroPulse contact"
+                                Promo code <span className="font-normal">(optional)</span>
+                                <input value={promo} onChange={(e) => setPromo(e.target.value)} placeholder="If you have one"
                                     className="mt-1 w-full rounded-xl border border-line bg-canvas px-4 py-3 text-base text-ink uppercase" data-testid="promo-input" />
                             </label>
                             <label className="text-xs font-semibold text-muted">
@@ -782,7 +818,7 @@ const Grader: React.FC = () => {
                             <p className="text-[11px] text-muted">By unlocking, RestroPulse may contact you about this report.</p>
                             {unlockError && <p className="text-sm text-danger" role="alert">{unlockError}</p>}
                             <div className="flex items-center gap-3">
-                                <button type="button" disabled={unlockBusy || !promo.trim() || (!phone.trim() && !email.trim())} onClick={() => void unlock()}
+                                <button type="button" disabled={unlockBusy || (!phone.trim() && !email.trim())} onClick={() => void unlock()}
                                     className="flex-1 rounded-xl bg-primary-strong text-white px-4 py-3 text-sm font-semibold hover:opacity-90 disabled:opacity-50">
                                     {unlockBusy ? 'Unlocking…' : 'Unlock'}
                                 </button>

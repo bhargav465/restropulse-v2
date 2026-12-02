@@ -90,26 +90,31 @@ describe('POST /api/grader/scan', () => {
         expect(res.status).toBe(200);
         expect(mocks.runGraderScan).toHaveBeenCalledWith('x'.repeat(120), 'Hyderabad', undefined);
         expect(res.body.data.problems).toHaveLength(4);
-        expect(res.body.data.leaderboard).toHaveLength(4);
+        expect(res.body.data.leaderboard).toHaveLength(5);
         expect(res.body.data.searches[1].topResult).not.toBe('Shah');
         expect(res.body.data.pillars[0].checks).toEqual([]);
         expect(res.body.data.likelyNew).toEqual([]);
     });
 
-    it('withholds competitor names and reasons from the locked board, not just blurs them', async () => {
+    it('shows the rivals ranked above you by name, and withholds the rest', async () => {
         mocks.runGraderScan.mockResolvedValue(scanResult);
         const res = await request(app()).post('/api/grader/scan').set('X-Forwarded-For', nextIp()).send({ name: 'Bawarchi', city: 'Hyderabad' });
         expect(res.status).toBe(200);
         const raw = JSON.stringify(res.body);
-        expect(raw).not.toContain('Rival Kitchen');
-        expect(raw).not.toContain('Higher rating');
+        // Rivals beating the restaurant are the free report: names and reasons in the clear.
+        expect(raw).toContain('Rival Kitchen 1');
+        expect(raw).toContain('Higher rating (rival 2)');
+        // Everything else stays out of the network response, not just blurred.
+        expect(raw).not.toContain('Rival Kitchen 4');
+        expect(raw).not.toContain('Rival Kitchen 5');
         expect(raw).not.toContain('Shah');
         expect(raw).not.toContain('New Place');
         const board = res.body.data.leaderboard;
-        // The blurred layout still has its shape, and the scanned restaurant's own row stays readable.
-        expect(board.map((r: { position: number }) => r.position)).toEqual([1, 2, 3, 4]);
+        expect(board.map((r: { position: number }) => r.position)).toEqual([1, 2, 3, 4, 5]);
         expect(board.find((r: { isYou: boolean }) => r.isYou).name).toBe('Bawarchi');
-        expect(board[0]).toEqual(expect.objectContaining({ name: '••••••', beatsYou: [], rating: 4.4, reviews: 900 }));
+        expect(board[0]).toEqual(expect.objectContaining({ name: 'Rival Kitchen 1', beatsYou: ['Higher rating (rival 1)'] }));
+        expect(board[3]).toEqual(expect.objectContaining({ name: '••••••', beatsYou: [], rating: 4.1, reviews: 600 }));
+        expect(res.body.data.problemCount).toBe(6);
         expect(res.body.data.unlocked).toBe(false);
     });
 
@@ -140,12 +145,22 @@ describe('POST /api/grader/scan', () => {
 });
 
 describe('POST /api/grader/unlock', () => {
-    it('400 when scanId or promoCode is missing or blank', async () => {
-        for (const body of [{}, { scanId: 's' }, { scanId: 's', promoCode: '  ' }, { scanId: 5, promoCode: 'X' }]) {
+    it('400 when scanId is missing or blank', async () => {
+        for (const body of [{}, { promoCode: 'PULSE' }, { scanId: '  ' }, { scanId: 5 }]) {
             const res = await request(app()).post('/api/grader/unlock').set('X-Forwarded-For', nextIp()).send(body);
             expect(res.status).toBe(400);
-            expect(res.body).toEqual({ success: false, error: 'scanId and promoCode are required.' });
+            expect(res.body).toEqual({ success: false, error: 'scanId is required.' });
         }
+    });
+
+    it('unlocks with a phone alone, no promo code needed', async () => {
+        mocks.unlockGraderScan.mockResolvedValue({ ok: true, result: scanResult });
+        const res = await request(app())
+            .post('/api/grader/unlock')
+            .set('X-Forwarded-For', nextIp())
+            .send({ scanId: 's', phone: '9876543210' });
+        expect(res.status).toBe(200);
+        expect(mocks.unlockGraderScan).toHaveBeenCalledWith('s', '', { phone: '9876543210' });
     });
 
     it('422 when no usable contact is given', async () => {
