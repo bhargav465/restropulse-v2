@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useMapsLibrary } from '@vis.gl/react-google-maps';
+import { getGoogleMapsApiKey } from '../utils/env';
 
 export const CITY_COORDINATES: Record<string, { lat: number; lng: number }> = {
     Bangalore: { lat: 12.97, lng: 77.59 },
@@ -11,9 +11,60 @@ export const CITY_COORDINATES: Record<string, { lat: number; lng: number }> = {
     Kolkata: { lat: 22.57, lng: 88.36 },
 };
 
+// Places API (New) REST endpoints. We call these directly instead of going
+// through the Maps JavaScript SDK's AutocompleteSuggestion class: the SDK path
+// failed silently on staging (errors were swallowed, so the address box never
+// showed a dropdown), while the same key answers the REST API fine. The REST
+// API needs only "Places API (New)" — which the server-side Intelligence scan
+// already relies on — and supports browser CORS.
+const PLACES_BASE = 'https://places.googleapis.com/v1';
+
 interface Suggestion {
     placeId: string;
     description: string;
+}
+
+interface AutocompleteResponse {
+    suggestions?: Array<{
+        placePrediction?: { placeId: string; text?: { text?: string } };
+    }>;
+}
+
+interface PlaceDetailsResponse {
+    formattedAddress?: string;
+    location?: { latitude?: number; longitude?: number };
+    addressComponents?: Array<{ longText?: string; types?: string[] }>;
+}
+
+function newSessionToken(): string {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+        return crypto.randomUUID();
+    }
+    return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+}
+
+async function placesFetch<T>(
+    apiKey: string,
+    path: string,
+    init: { method: 'GET' | 'POST'; body?: string; fieldMask?: string },
+): Promise<T> {
+    const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'X-Goog-Api-Key': apiKey,
+    };
+    if (init.fieldMask) headers['X-Goog-FieldMask'] = init.fieldMask;
+    const res = await fetch(`${PLACES_BASE}${path}`, { method: init.method, body: init.body, headers });
+    if (!res.ok) {
+        let detail = '';
+        try {
+            const body = await res.json();
+            detail = body?.error?.message || '';
+        } catch {
+            /* ignore */
+        }
+        throw new Error(`Places request failed (${res.status})${detail ? `: ${detail}` : ''}`);
+    }
+    return (await res.json()) as T;
 }
 
 export interface PlacesAutocompleteInputProps {
@@ -23,6 +74,8 @@ export interface PlacesAutocompleteInputProps {
     initialValue?: string;
     theme?: 'dark' | 'light';
     placeholder?: string;
+    /** Override for tests; defaults to the deployed client config key. */
+    apiKey?: string;
 }
 
 export const PlacesAutocompleteInput: React.FC<PlacesAutocompleteInputProps> = ({
@@ -31,13 +84,17 @@ export const PlacesAutocompleteInput: React.FC<PlacesAutocompleteInputProps> = (
     cityNames = [],
     initialValue,
     theme = 'dark',
-    placeholder = 'Start typing your restaurant address...'
+    placeholder = 'Start typing your restaurant address...',
+    apiKey: apiKeyProp,
 }) => {
-    const places = useMapsLibrary('places');
+    const apiKey = apiKeyProp ?? getGoogleMapsApiKey() ?? '';
     const [input, setInput] = useState(initialValue || '');
     const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
     const [confirmed, setConfirmed] = useState(!!initialValue);
+    const [lookupFailed, setLookupFailed] = useState(false);
     const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const sessionTokenRef = useRef<string>(newSessionToken());
+    const requestSeqRef = useRef(0);
 
     useEffect(() => {
         if (initialValue) {
@@ -47,7 +104,7 @@ export const PlacesAutocompleteInput: React.FC<PlacesAutocompleteInputProps> = (
     }, [initialValue]);
 
     useEffect(() => {
-        if (!places || !input.trim() || confirmed) {
+        if (!apiKey || !input.trim() || confirmed) {
             setSuggestions([]);
             return;
         }
@@ -55,32 +112,43 @@ export const PlacesAutocompleteInput: React.FC<PlacesAutocompleteInputProps> = (
         if (debounceRef.current) clearTimeout(debounceRef.current);
 
         debounceRef.current = setTimeout(async () => {
+            const seq = ++requestSeqRef.current;
             try {
-                const request: Record<string, unknown> = {
+                const body: Record<string, unknown> = {
                     input: input.trim(),
                     includedRegionCodes: ['in'],
+                    sessionToken: sessionTokenRef.current,
                 };
 
                 if (city && CITY_COORDINATES[city]) {
                     const coords = CITY_COORDINATES[city];
-                    request.locationBias = {
-                        center: { lat: coords.lat, lng: coords.lng },
-                        radius: 50000,
+                    body.locationBias = {
+                        circle: {
+                            center: { latitude: coords.lat, longitude: coords.lng },
+                            radius: 50000,
+                        },
                     };
                 }
 
-                const { suggestions: results } =
-                    await google.maps.places.AutocompleteSuggestion.fetchAutocompleteSuggestions(request as unknown as google.maps.places.AutocompleteRequest);
+                const data = await placesFetch<AutocompleteResponse>(apiKey, '/places:autocomplete', {
+                    method: 'POST',
+                    body: JSON.stringify(body),
+                });
+                if (seq !== requestSeqRef.current) return; // a newer keystroke won
 
+                setLookupFailed(false);
                 setSuggestions(
-                    results
-                        .filter((s) => s.placePrediction)
+                    (data.suggestions ?? [])
+                        .filter((s) => s.placePrediction?.placeId)
                         .map((s) => ({
                             placeId: s.placePrediction!.placeId,
-                            description: s.placePrediction!.text.toString(),
+                            description: s.placePrediction!.text?.text ?? '',
                         })),
                 );
-            } catch {
+            } catch (err) {
+                if (seq !== requestSeqRef.current) return;
+                console.error('[PlacesAutocompleteInput] address suggestions failed', err);
+                setLookupFailed(true);
                 setSuggestions([]);
             }
         }, 300);
@@ -88,36 +156,41 @@ export const PlacesAutocompleteInput: React.FC<PlacesAutocompleteInputProps> = (
         return () => {
             if (debounceRef.current) clearTimeout(debounceRef.current);
         };
-    }, [input, places, confirmed, city]);
+    }, [input, apiKey, confirmed, city]);
 
     const handleSelect = async (suggestion: Suggestion) => {
         setConfirmed(true);
         setSuggestions([]);
+        const sessionToken = sessionTokenRef.current;
+        // A session ends with the details call; start a fresh one for any re-search.
+        sessionTokenRef.current = newSessionToken();
 
         try {
-            const place = new google.maps.places.Place({ id: suggestion.placeId });
-            await place.fetchFields({ fields: ['formattedAddress', 'location', 'addressComponents'] });
+            const place = await placesFetch<PlaceDetailsResponse>(
+                apiKey,
+                `/places/${encodeURIComponent(suggestion.placeId)}?sessionToken=${encodeURIComponent(sessionToken)}`,
+                { method: 'GET', fieldMask: 'formattedAddress,location,addressComponents' },
+            );
 
             const resolvedAddress = place.formattedAddress || suggestion.description;
             setInput(resolvedAddress);
 
-            const loc = place.location;
-            if (!loc) {
+            const placeLat = place.location?.latitude;
+            const placeLng = place.location?.longitude;
+            if (typeof placeLat !== 'number' || typeof placeLng !== 'number') {
                 onSelect({ address: resolvedAddress, lat: 0, lng: 0 });
                 return;
             }
 
-            const placeLat = loc.lat();
-            const placeLng = loc.lng();
-
-            const cityComponent = place.addressComponents?.find((c) => c.types.includes('locality'));
+            const cityComponent = place.addressComponents?.find((c) => c.types?.includes('locality'));
             const cityText = cityComponent?.longText;
             const matchedCity = cityText
                 ? cityNames.find((c) => c.toLowerCase() === cityText.toLowerCase())
                 : undefined;
 
             onSelect({ address: resolvedAddress, lat: placeLat, lng: placeLng, city: matchedCity });
-        } catch {
+        } catch (err) {
+            console.error('[PlacesAutocompleteInput] place details failed', err);
             setInput(suggestion.description);
             onSelect({ address: suggestion.description, lat: 0, lng: 0 });
         }
@@ -154,9 +227,10 @@ export const PlacesAutocompleteInput: React.FC<PlacesAutocompleteInputProps> = (
                 type="text"
                 value={input}
                 onChange={handleInputChange}
-                disabled={!places}
+                disabled={!apiKey}
                 placeholder={placeholder}
                 className={inputClasses}
+                autoComplete="off"
             />
             {suggestions.length > 0 && (
                 <ul
@@ -175,6 +249,11 @@ export const PlacesAutocompleteInput: React.FC<PlacesAutocompleteInputProps> = (
                         </li>
                     ))}
                 </ul>
+            )}
+            {lookupFailed && !confirmed && (
+                <p className="text-red-500 text-xs mt-2" data-testid="suggestions-error">
+                    We couldn't load address suggestions. Please try again in a moment.
+                </p>
             )}
         </div>
     );

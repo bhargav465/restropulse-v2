@@ -1,4 +1,5 @@
 import React from 'react';
+import { formatRestaurantName } from '../utils/format-name';
 import { Gauge, PenTool, Lightbulb, Megaphone, Plus, Store } from 'lucide-react';
 import { isWebsiteCmsEnabled } from '../lib/website-cms';
 import { ViewState, FeatureFlags, EntitlementState, IntelligenceNotification } from '@restropulse/shared';
@@ -64,7 +65,7 @@ const Layout: React.FC<LayoutProps> = ({ children, currentView, setView, title, 
             <span className="text-white font-bold text-xl">R</span>
           </div>
           <div className="flex flex-col">
-            <h1 className="font-extrabold text-base text-slate-800 leading-tight tracking-tight">{restaurantName}</h1>
+            <h1 className="font-extrabold text-base text-slate-800 leading-tight tracking-tight">{formatRestaurantName(restaurantName)}</h1>
             <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{title}</span>
           </div>
         </div>
