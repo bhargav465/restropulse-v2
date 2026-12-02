@@ -118,6 +118,18 @@ describe('POST /api/grader/scan', () => {
         expect(res.body.data.unlocked).toBe(false);
     });
 
+    it('shows a search you top in the clear, since its top result is you', async () => {
+        mocks.runGraderScan.mockResolvedValue({
+            ...scanResult,
+            searches: [...scanResult.searches, { query: 'most popular', topResult: 'Bawarchi', yourPosition: 1 }],
+        });
+        const res = await request(app()).post('/api/grader/scan').set('X-Forwarded-For', nextIp()).send({ name: 'Bawarchi', city: 'Hyderabad' });
+        expect(res.status).toBe(200);
+        const searches = res.body.data.searches;
+        expect(searches[1].topResult).toBe('••••••');
+        expect(searches[2]).toEqual({ query: 'most popular', topResult: 'Bawarchi', yourPosition: 1 });
+    });
+
     it('404 with a helpful message when the listing is not found', async () => {
         mocks.runGraderScan.mockResolvedValue(null);
         const res = await request(app())
