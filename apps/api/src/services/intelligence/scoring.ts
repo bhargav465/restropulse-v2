@@ -213,7 +213,9 @@ export function computePillars(inputs: PillarInputs): PillarScore[] {
     const ratingAboveArea = base.rating >= areaAvgRating;
     const reviews = makePillar('reviews', [
         { id: 'reviews-rating', label: 'Rating above area average', weight: 30, pass: ratingAboveArea,
-          note: ratingAboveArea ? `${base.rating} vs area avg ${areaAvgRating.toFixed(1)}.` : `${base.rating} is below the area average of ${areaAvgRating.toFixed(1)}.`, actionHref: HREF.getStarted },
+          note: ratingAboveArea ? `${base.rating} vs area avg ${areaAvgRating.toFixed(1)}.` : (base.rating.toFixed(1) === areaAvgRating.toFixed(1)
+              ? `${base.rating} is just under the area average of ${areaAvgRating.toFixed(2)}.`
+              : `${base.rating} is below the area average of ${areaAvgRating.toFixed(1)}.`), actionHref: HREF.getStarted },
         { id: 'reviews-volume', label: 'Healthy review volume', weight: 30, pass: base.totalRatings >= 50,
           note: base.totalRatings >= 50 ? `${base.totalRatings} ratings and growing.` : `Only ${base.totalRatings} ratings — more reviews improve ranking.`, actionHref: HREF.getStarted },
         { id: 'reviews-recency', label: 'Recent reviews present', weight: 30, pass: base.recentReviewCount > 0,

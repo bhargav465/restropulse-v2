@@ -1,7 +1,9 @@
 /**
  * Public grader routes — NO auth. This is the lead-generation funnel:
- * anonymous restaurant owners scan themselves, see a blurred report, and
- * unlock it with a promo code (which is where we capture the lead).
+ * anonymous restaurant owners scan themselves, see the free report (score,
+ * estimated lost sales, the rivals ranked above them), and unlock the rest
+ * with a phone or email (which is where we capture the lead). A promo code
+ * is optional.
  *
  * Cost guardrails: each scan costs real Places calls, so scans are
  * rate-limited per IP (MongoDB-backed, so limits hold across instances) and
@@ -107,9 +109,10 @@ router.post('/scan', scanLimiter, validateBody(ScanBody), handle(async (req: Req
 }));
 
 const UnlockBody = z.object({
-    scanId: z.string({ required_error: 'scanId and promoCode are required.', invalid_type_error: 'scanId and promoCode are required.' }),
-    promoCode: z.string({ required_error: 'scanId and promoCode are required.', invalid_type_error: 'scanId and promoCode are required.' })
-        .refine((s) => s.trim().length > 0, 'scanId and promoCode are required.'),
+    scanId: z.string({ required_error: 'scanId is required.', invalid_type_error: 'scanId is required.' })
+        .refine((s) => s.trim().length > 0, 'scanId is required.'),
+    // Optional: owners without a code unlock with a phone or email alone.
+    promoCode: optionalText(40),
     // Contact fields stay loosely typed: the handler decides which one is usable
     // and answers 422 with a friendlier message when neither is.
     phone: z.unknown().optional(),
@@ -125,7 +128,7 @@ router.post('/unlock', unlockLimiter, validateBody(UnlockBody), handle(async (re
     if (!cleanPhone && !cleanEmail) {
         return res.status(422).json({ success: false, error: 'Enter a phone number or email so we can send your report.' });
     }
-    const out = await unlockGraderScan(scanId, promoCode, {
+    const out = await unlockGraderScan(scanId, promoCode ?? '', {
         ...(cleanPhone ? { phone: cleanPhone } : {}),
         ...(cleanEmail ? { email: cleanEmail } : {}),
         ...(typeof name === 'string' && name.trim() ? { name: name.trim().slice(0, 80) } : {}),
